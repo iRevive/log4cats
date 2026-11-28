@@ -172,6 +172,84 @@ class LoggerUsingService[F[_]: LoggerFactory : Monad] {
 new LoggerUsingService[IO].use("foo")
 ```
 
+## Structured logging with LoggerKernel
+
+The `LoggerKernel` API adds a logger with one abstract operation:
+
+```scala
+def log(level: Level, eventName: Option[String], write: RecordWriter => Unit): F[Unit]
+```
+
+Severity helpers delegate to this operation. Messages and event expressions run inside the writer
+callback, during execution of the logging effect, and are skipped when the level is disabled.
+Executing the effect again constructs a fresh record and reads ambient context again. Event names
+and throwable arguments are evaluated when the effect is constructed. Writers cannot escape their
+callback. This API does not promise zero allocations for disabled calls.
+
+Domain values use `Encoder[A]`, whose `encode[V](value)(target: ValueEncoding[V]): V` operation lets
+each backend choose its own representation. A logger has no backend-specific context type parameter.
+SLF4J receives boxed numbers, booleans, Java maps/lists, and explicit null values; bytes are represented
+as a Base64 string under a `$bytes` object key. A structured body is rendered with `toString` as the
+SLF4J message. The `Value` representation in core is optional, not an intermediate encoding step.
+
+The direct SLF4J integration requires no pipeline or background runtime:
+
+```scala
+import cats.effect.IO
+import org.typelevel.log4cats.{Event, Field, Fields, Mdc}
+import org.typelevel.log4cats.context.{ContextSource, LogContext}
+import org.typelevel.log4cats.slf4j.Slf4j
+
+val source = ContextSource.const[IO](LogContext(
+  mdc = Mdc("request.id" -> "req-42"),
+  fields = Fields(Field("service", "checkout"))
+))
+val factory = Slf4j.factory[IO](source)
+
+val logged: IO[Unit] = factory.fromName("checkout").flatMap { logger =>
+  logger.infoEvent("checkout.completed")(
+    Event.message("complete").withField("attempt", 2)
+  )
+}
+
+// Pass this view to existing libraries without changing their logging requirements.
+val legacy: org.typelevel.log4cats.LoggerFactory[IO] = factory.legacy
+```
+
+For request-local context, construct a `ContextSource` from the effect that reads it, for example
+`ContextSource(local.get)` for an `IOLocal[LogContext]`. Context is read in the calling fiber on every
+execution, including disabled calls. Later sources and then call-specific values win collisions.
+MDC and structured fields are independent channels, so the same name can appear in both. Named events
+reserve the structured `event.name` field. `Fatal` maps to SLF4J `ERROR`.
+
+Native enablement checks see ambient MDC; MDC written by a new event's callback is available at
+emission, after the early check. In the legacy view, per-call MDC also participates in the early
+check, preserving existing structured logging behavior. Native MDC is isolated and restored after
+checks and emission. Callback and encoding failures fail the logging effect without emitting a
+partial record. Backend errors propagate through the effect.
+
+Existing logger and factory signatures remain unchanged. `LoggerKernel` and `LoggerKernelFactory`
+are separate types in `org.typelevel.log4cats`, with explicit bridges:
+
+* `kernel.toLogger` supplies an existing `Logger[F]` API and preserves deferred messages and causes.
+* `Slf4j.factory(...).legacy` supplies the full existing `LoggerFactory[F]`, including structured
+  context and real enablement queries. It preserves ambient structured fields as native SLF4J fields.
+* `LoggerKernel.fromLogger(existingLogger)(render)` and
+  `LoggerKernelFactory.fromLoggerFactory(existingFactory)(render)` reuse an existing
+  `SelfAwareStructuredLogger` or factory. `render: (Body, Fields, Option[String]) => String` explicitly
+  chooses how a structured body, typed fields and event name become a legacy message. Causes and
+  MDC remain separate. These adapters require `Sync[F]`, defer record construction, and skip the
+  writer if the old logger reports the level disabled. Their early check cannot see writer-supplied
+  MDC; use the direct SLF4J legacy view for existing calls whose MDC controls enablement.
+
+There are no automatic implicit conversions, invented enablement answers, or implicit conversions
+of typed fields into MDC strings. Encoding lives in `org.typelevel.log4cats.encoding`, ambient context
+in `org.typelevel.log4cats.context`, and direct logging in `org.typelevel.log4cats.slf4j`.
+
+`log4cats-slf4j` now depends on SLF4J 2. Applications must use a compatible 2.x provider (for example,
+modern Logback or `log4j-slf4j2-impl`); SLF4J 1.7 bindings will not be loaded. The published logging
+APIs remain binary compatible, but running with a forced SLF4J 1.7 API is no longer supported.
+
 ## Using log4cats in tests
 
 See [here](testing/README.md) for details

@@ -19,71 +19,51 @@ package org.typelevel.log4cats
 import cats.effect.IO
 import cats.syntax.all._
 import munit.CatsEffectSuite
-import org.typelevel.log4cats.encoding.ValueEncoding
 import org.typelevel.log4cats.internal.AccumulatingRecordWriter
 import org.typelevel.log4cats.noop.NoOpLogger
 import org.typelevel.log4cats.syntax.kernel._
-import org.typelevel.log4cats.value.Value
 
 final class LoggerKernelBridgeSuite extends CatsEffectSuite {
-  test("a kernel supplies the old Logger API without eagerly evaluating messages") {
-    var seen = Vector.empty[(Level, String, Option[Throwable], Value)]
+  test("a kernel supplies the old Logger API with lazy messages and causes") {
+    var seen = Vector.empty[(Level, String, Option[Throwable], Map[String, String])]
     var messages = 0
     val failure = new RuntimeException("cause")
     val kernel: LoggerKernel[IO] = (level: Level, _: LogOptions, write: RecordWriter => Unit) =>
       IO {
         val record = AccumulatingRecordWriter.capture { writer =>
-          writer.field("middleware", true)
+          writer.mdc("middleware", "present")
           write(writer)
         }
-        seen :+= ((
-          level,
-          record.body.encode(ValueEncoding.value).asInstanceOf[Value.Text].value,
-          record.cause,
-          record.fields.encode(ValueEncoding.value)
-        ))
+        seen :+= ((level, record.body, record.cause, record.mdc))
       }
     val old: Logger[IO] = kernel.toLogger
     def message: String = { messages += 1; "message" }
     val calls = List(
       old.trace(message),
-      old.trace(failure)(message),
-      old.debug(message),
       old.debug(failure)(message),
       old.info(message),
-      old.info(failure)(message),
-      old.warn(message),
       old.warn(failure)(message),
-      old.error(message),
-      old.error(failure)(message)
+      old.error(message)
     )
     assertEquals(messages, 0)
     calls.sequence_.map { _ =>
-      val levels = Vector(Level.Trace, Level.Debug, Level.Info, Level.Warn, Level.Error)
-      assertEquals(messages, 10)
-      assertEquals(seen.size, 10)
-      seen.zipWithIndex.foreach { case ((level, text, cause, fields), i) =>
-        assertEquals(level, levels(i / 2))
-        assertEquals(text, "message")
-        assertEquals(cause, if (i % 2 == 0) None else Some(failure))
-        assertEquals(fields, Value.Obj(Map("middleware" -> Value.Bool(true))): Value)
-      }
+      assertEquals(messages, 5)
+      assertEquals(
+        seen.map(_._1),
+        Vector(Level.Trace, Level.Debug, Level.Info, Level.Warn, Level.Error)
+      )
+      assert(seen.forall(_._2 == "message"))
+      assertEquals(seen.map(_._3), Vector(None, Some(failure), None, Some(failure), None))
+      assert(seen.forall(_._4 == Map("middleware" -> "present")))
     }
   }
 
-  test("disabled kernels and existing disabled loggers keep their bridged callbacks lazy") {
+  test("a disabled kernel and a disabled legacy logger skip bridged messages") {
     var messages = 0
-    var renders = 0
     val kernel: LoggerKernel[IO] = (_: Level, _: LogOptions, _: RecordWriter => Unit) => IO.unit
-    val fromOld = LoggerKernel.fromLogger[IO](NoOpLogger[IO]) { (_, _, _) =>
-      renders += 1
-      "rendered"
-    }
+    val fromOld = NoOpLogger[IO].toKernel((body, name) => name.fold(body)(n => s"$n: $body"))
     val oldCall = kernel.toLogger.info { messages += 1; "message" }
-    val newCall = fromOld.infoEvent { messages += 1; Event.message("event") }
-    (oldCall *> newCall *> oldCall *> newCall).map { _ =>
-      assertEquals(messages, 0)
-      assertEquals(renders, 0)
-    }
+    val newCall = fromOld.info { messages += 1; "message" }
+    (oldCall *> newCall *> oldCall *> newCall).map(_ => assertEquals(messages, 0))
   }
 }

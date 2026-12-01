@@ -16,47 +16,17 @@
 
 package org.typelevel.log4cats.internal
 
-import org.typelevel.log4cats.encoding.Encoder
-import org.typelevel.log4cats.{Body, Field, Fields, Mdc, RecordWriter}
-import scala.collection.mutable
+import org.typelevel.log4cats.RecordWriter
 
 private final class AccumulatingRecordWriter extends RecordWriter {
-  private var currentMdc: Mdc = Mdc.empty
   private var open = true
-  private var currentBody: Option[Body] = None
-  private val pendingFields = mutable.LinkedHashMap.empty[String, Field]
+  private var currentBody = ""
   private var currentCause: Option[Throwable] = None
+  private var currentMdc = Map.empty[String, String]
 
-  def body[A](value: A)(implicit encoder: Encoder[A]): Unit = body(Body(value))
-
-  def body(value: Body): Unit = {
+  def body(message: String): Unit = {
     checkOpen()
-    currentBody = Some(value)
-  }
-
-  def field[A](name: String, value: A)(implicit encoder: Encoder[A]): Unit = {
-    checkOpen()
-    val next = Field(name, value)
-    pendingFields.remove(next.name)
-    pendingFields.update(next.name, next)
-  }
-
-  def fields(value: Fields): Unit = {
-    checkOpen()
-    value.values.foreach { next =>
-      pendingFields.remove(next.name)
-      pendingFields.update(next.name, next)
-    }
-  }
-
-  def mdc(name: String, value: String): Unit = {
-    checkOpen()
-    mdc(Mdc(name -> value))
-  }
-
-  def mdc(value: Mdc): Unit = {
-    checkOpen()
-    currentMdc = currentMdc ++ value
+    currentBody = message
   }
 
   def cause(error: Throwable): Unit = {
@@ -65,25 +35,24 @@ private final class AccumulatingRecordWriter extends RecordWriter {
     currentCause = Some(error)
   }
 
+  def mdc(name: String, value: String): Unit = {
+    checkOpen()
+    currentMdc = currentMdc.updated(name, value)
+  }
+
   private def checkOpen(): Unit =
     if (!open) throw new IllegalStateException("record writer is sealed")
 
   def finish(): RecordData = {
     checkOpen()
     open = false
-    RecordData(
-      currentBody.getOrElse(Body.empty),
-      Fields.from(pendingFields.values.toVector),
-      currentCause,
-      currentMdc
-    )
+    RecordData(currentBody, currentCause, currentMdc)
   }
 
   def close(): Unit = open = false
 }
 
 private[log4cats] object AccumulatingRecordWriter {
-
   def capture(write: RecordWriter => Unit): RecordData = {
     val writer = new AccumulatingRecordWriter
     try {

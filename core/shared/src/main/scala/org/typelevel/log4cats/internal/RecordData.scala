@@ -16,11 +16,8 @@
 
 package org.typelevel.log4cats.internal
 
-import org.typelevel.log4cats.{Body, Fields, Mdc}
-
 private[log4cats] final case class RecordData(
-    body: Body,
-    fields: Fields,
+    body: String,
     cause: Option[Throwable],
-    mdc: Mdc
+    mdc: Map[String, String]
 )

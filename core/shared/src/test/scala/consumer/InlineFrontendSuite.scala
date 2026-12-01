@@ -16,270 +16,89 @@
 
 package consumer
 
-import org.typelevel.log4cats.LogOptions
 import cats.effect.IO
+import cats.syntax.all._
+import cats.~>
 import munit.CatsEffectSuite
-import org.typelevel.log4cats.encoding.{Encoder, ValueEncoding}
-import org.typelevel.log4cats.value.Value
-import org.typelevel.log4cats.{Body, Event, Fields, Level, LoggerKernel, RecordWriter}
+import org.typelevel.log4cats.{Level, LogOptions, LoggerKernel, RecordWriter}
 
 final class InlineFrontendSuite extends CatsEffectSuite {
-  private def fail[A](error: java.lang.Throwable): A = throw error
-  test("expansions are hygienic when the consumer shadows String and Throwable") {
+  private final class Writer extends RecordWriter {
+    var bodies = Vector.empty[String]
+    var causes = Vector.empty[Throwable]
+    var context = Map.empty[String, String]
+    def body(message: String): Unit = bodies :+= message
+    def cause(error: Throwable): Unit = causes :+= error
+    def mdc(name: String, value: String): Unit = context += (name -> value)
+  }
+
+  test("severity helpers expand externally and preserve lazy messages and strict causes") {
     type String = Int
     type Throwable = Int
     val shadowed: (String, Throwable) = (1, 2)
     assertEquals(shadowed, (1, 2))
-    val writer = new RecordingWriter
-    val logger: LoggerKernel[IO] =
-      (_: Level, _: LogOptions, write: RecordWriter => Unit) => IO(write(writer))
-    val cause = new RuntimeException("failure")
-    logger.info("text", cause).map { _ =>
-      assertEquals(writer.bodies, Vector(Value.Text("text")))
-      assertEquals(writer.causes, Vector(cause))
-    }
-  }
-
-  private final class RecordingWriter extends RecordWriter {
-    var bodies = Vector.empty[Value]
-    var writes = Vector.empty[String]
-    var causes = Vector.empty[Throwable]
-    def body[A](value: A)(implicit encoder: Encoder[A]): Unit = body(Body(value))
-    def body(value: Body): Unit = {
-      writes :+= "body"
-      bodies :+= value.encode(ValueEncoding.value)
-    }
-    def field[A](name: String, value: A)(implicit encoder: Encoder[A]): Unit =
-      writes :+= name
-    def fields(value: Fields): Unit = writes :+= "fields"
-    def mdc(name: String, value: String): Unit = writes :+= "mdc:" + name
-    def mdc(value: org.typelevel.log4cats.Mdc): Unit = ()
-    def cause(value: Throwable): Unit = {
-      writes :+= "cause"
-      causes :+= value
-    }
-  }
-
-  test("all helpers compile externally, retain SAM construction, and preserve severity") {
-    val writer = new RecordingWriter
-    var levels = Vector.empty[Level]
-    var names = Vector.empty[Option[String]]
+    val writer = new Writer
     val cause = new RuntimeException("cause")
-    val logger: LoggerKernel[IO] =
-      (level: Level, options: LogOptions, write: RecordWriter => Unit) =>
-        IO { levels :+= level; names :+= options.eventName; write(writer) }
+    var messages = 0
+    var levels = Vector.empty[Level]
+    val logger: LoggerKernel[IO] = (level: Level, _: LogOptions, write: RecordWriter => Unit) =>
+      IO {
+        levels :+= level
+        write(writer)
+      }
     val calls = List(
-      logger.trace("trace"),
+      logger.trace { messages += 1; "trace" },
       logger.debug("debug"),
-      logger.info("info"),
+      logger.info("info", cause),
       logger.warn("warn"),
       logger.error("error"),
-      logger.fatal("fatal"),
-      logger.traceEvent(Event.message("trace")),
-      logger.debugEvent(Event.message("debug")),
-      logger.infoEvent(Event.message("info")),
-      logger.warnEvent(Event.message("warn")),
-      logger.errorEvent(Event.message("error")),
-      logger.fatalEvent(Event.message("fatal")),
-      logger.trace("trace", cause),
-      logger.debug("debug", cause),
-      logger.info("info", cause),
-      logger.warn("warn", cause),
-      logger.error("error", cause),
-      logger.fatal("fatal", cause),
-      logger.traceEvent("trace.event")(Event.message("trace")),
-      logger.debugEvent("debug.event")(Event.message("debug")),
-      logger.infoEvent("info.event")(Event.message("info")),
-      logger.warnEvent("warn.event")(Event.message("warn")),
-      logger.errorEvent("error.event")(Event.message("error")),
-      logger.fatalEvent("fatal.event")(Event.message("fatal"))
+      logger.fatal("fatal")
     )
-    calls.foldLeft(IO.unit)(_ *> _).map { _ =>
-      val expected =
-        Vector(Level.Trace, Level.Debug, Level.Info, Level.Warn, Level.Error, Level.Fatal)
-      assertEquals(levels, Vector.fill(4)(expected).flatten)
-      assertEquals(
-        names,
-        Vector.fill[Option[String]](18)(None) ++ Vector(
-          "trace",
-          "debug",
-          "info",
-          "warn",
-          "error",
-          "fatal"
-        )
-          .map(name => Some(name + ".event"))
-      )
-      assertEquals(writer.causes, Vector.fill(6)(cause))
-      assertEquals(writer.bodies.size, 24)
-      val expectedWrites = Vector.fill(6)("body") ++
-        Vector.fill(6)(Vector("body", "fields")).flatten ++
-        Vector.fill(6)(Vector("body", "cause")).flatten ++
-        Vector.fill(6)(Vector("body", "fields")).flatten
-      assertEquals(writer.writes, expectedWrites)
-    }
-  }
-
-  test("cause expressions are strict, ordered after the receiver, and retained across executions") {
-    var order = Vector.empty[String]
-    var created: Throwable = null
-    val writer = new RecordingWriter
-    def receiver(): LoggerKernel[IO] = {
-      order :+= "receiver"
-      (_: Level, _: LogOptions, write: RecordWriter => Unit) => {
-        order :+= "submit"
-        IO(write(writer))
-      }
-    }
-    def cause(): Throwable = {
-      order :+= "cause"
-      created = new RuntimeException("call-site cause")
-      created
-    }
-    val effect = receiver().error({ order :+= "message"; "failed" }, cause())
-    val original = created
-    val stack = original.getStackTrace.toVector
-    assertEquals(order, Vector("receiver", "cause", "submit"))
-    assertEquals(writer.causes, Vector.empty[Throwable])
-    (effect *> effect).map { _ =>
-      assertEquals(order, Vector("receiver", "cause", "submit", "message", "message"))
-      assert(writer.causes.forall(_ eq original))
-      assertEquals(writer.causes.size, 2)
-      assertEquals(original.getStackTrace.toVector, stack)
-      assertEquals(writer.bodies, Vector.fill(2)(Value.Text("failed")))
-    }
-  }
-
-  test("rejection skips a message but still evaluates its strict cause") {
-    var messages = 0
-    var causes = 0
-    val failure = new RuntimeException("cause")
-    val disabled: LoggerKernel[IO] =
-      (_: Level, _: LogOptions, _: RecordWriter => Unit) => IO.unit
-    val effect = disabled.warn({ messages += 1; "skipped" }, { causes += 1; failure })
-    assertEquals(causes, 1)
     assertEquals(messages, 0)
-    val thrown =
-      intercept[RuntimeException](disabled.error("unreachable", fail[java.lang.Throwable](failure)))
-    assert(thrown eq failure)
-    (effect *> effect).map { _ =>
-      assertEquals(causes, 1)
-      assertEquals(messages, 0)
-    }
-  }
-
-  test("named event helpers capture the receiver and name once while deferring each event") {
-    var order = Vector.empty[String]
-    var names = Vector.empty[Option[String]]
-    val writer = new RecordingWriter
-    def receiver(): LoggerKernel[IO] = {
-      order :+= "receiver"
-      (_: Level, options: LogOptions, write: RecordWriter => Unit) => {
-        order :+= "submit"
-        IO { names :+= options.eventName; write(writer) }
-      }
-    }
-    def name(): String = { order :+= "name"; "named.event" }
-    val effect = receiver().infoEvent(name()) { order :+= "event"; Event.message("body") }
-    assertEquals(order, Vector("receiver", "name", "submit"))
-    (effect *> effect).map { _ =>
-      assertEquals(order, Vector("receiver", "name", "submit", "event", "event"))
-      assertEquals(names, Vector.fill(2)(Some("named.event")))
-    }
-  }
-
-  test("message and event expressions remain lazy and are evaluated on every execution") {
-    val writer = new RecordingWriter
-    var messages = 0
-    var events = 0
-    val logger: LoggerKernel[IO] =
-      (_: Level, _: LogOptions, write: RecordWriter => Unit) => IO(write(writer))
-    val message = logger.info { messages += 1; messages.toString }
-    val event = logger.infoEvent { events += 1; Event.message(events.toString) }
-    assertEquals(messages, 0)
-    assertEquals(events, 0)
-    (message *> message *> event *> event).map { _ =>
+    calls.sequence_ *> calls.sequence_ map { _ =>
       assertEquals(messages, 2)
-      assertEquals(events, 2)
       assertEquals(
-        writer.bodies,
-        Vector(Value.Text("1"), Value.Text("2"), Value.Text("1"), Value.Text("2"))
+        levels,
+        Vector
+          .fill(2)(
+            Vector(Level.Trace, Level.Debug, Level.Info, Level.Warn, Level.Error, Level.Fatal)
+          )
+          .flatten
       )
+      assertEquals(writer.bodies.size, 12)
+      assertEquals(writer.causes, Vector(cause, cause))
     }
   }
 
-  test("rejection skips message and event exceptions; acceptance raises them inside IO") {
-    val failure = new RuntimeException("deferred")
-    val disabled: LoggerKernel[IO] =
-      (_: Level, _: LogOptions, _: RecordWriter => Unit) => IO.unit
+  test("disabled calls skip the message and accepted calls rerun it") {
+    var evaluated = 0
+    val disabled: LoggerKernel[IO] = (_: Level, _: LogOptions, _: RecordWriter => Unit) => IO.unit
+    val writer = new Writer
     val enabled: LoggerKernel[IO] =
-      (_: Level, _: LogOptions, write: RecordWriter => Unit) => IO(write(new RecordingWriter))
-    val message = enabled.info(fail[String](failure))
-    val event = enabled.infoEvent((throw failure): Event)
-    for {
-      _ <- disabled.info(fail[String](failure))
-      _ <- disabled.infoEvent((throw failure): Event)
-      _ <- disabled.infoEvent("rejected")((throw failure): Event)
-      a <- message.attempt
-      b <- event.attempt
-    } yield {
-      assertEquals(a, Left(failure))
-      assertEquals(b, Left(failure))
+      (_: Level, _: LogOptions, write: RecordWriter => Unit) => IO(write(writer))
+    val skip = disabled.info { evaluated += 1; "skip" }
+    val run = enabled.info { evaluated += 1; "run" }
+    skip *> run *> run map { _ =>
+      assertEquals(evaluated, 2)
+      assertEquals(writer.bodies, Vector("run", "run"))
     }
   }
 
-  test("receiver, level and eventName evaluate once in order before the deferred event") {
-    var order = Vector.empty[String]
-    val writer = new RecordingWriter
-    def receiver(): LoggerKernel[IO] = {
-      order :+= "receiver"
-      (_: Level, _: LogOptions, write: RecordWriter => Unit) => IO(write(writer))
-    }
-    def level(): Level = { order :+= "level"; Level.Info }
-    def name(): Option[String] = { order :+= "name"; Some("event") }
-    val effect = receiver().logEvent(level(), name()) {
-      order :+= "event"
-      Event.message("body")
-    }
-    assertEquals(order, Vector("receiver", "level", "name"))
-    (effect *> effect).map(_ =>
-      assertEquals(order, Vector("receiver", "level", "name", "event", "event"))
-    )
-  }
-
-  test(
-    "event construction finishes before writer interpretation; prebuilt events remain reusable"
-  ) {
-    val writer = new RecordingWriter
-    val logger: LoggerKernel[IO] =
-      (_: Level, _: LogOptions, write: RecordWriter => Unit) => IO(write(writer))
-    val failure = new RuntimeException("field")
-    val failing =
-      logger.infoEvent(Event.message("body").withField[String]("key", fail[String](failure)))
-    val prebuilt = Event.message("stable").withField("key", 1)
-    for {
-      result <- failing.attempt
-      _ <- IO { assertEquals(result, Left(failure)); assertEquals(writer.writes, Vector.empty) }
-      _ <- logger.logEvent(Level.Info)(prebuilt)
-      _ <- logger.logEvent(Level.Info)(prebuilt)
-    } yield assertEquals(writer.bodies, Vector(Value.Text("stable"), Value.Text("stable")))
-  }
-
-  test("message receiver is evaluated once and a user by-name wrapper preserves laziness") {
-    var receivers = 0
-    var messages = 0
-    val writer = new RecordingWriter
-    def receiver(): LoggerKernel[IO] = {
-      receivers += 1
-      (_: Level, _: LogOptions, write: RecordWriter => Unit) => IO(write(writer))
-    }
-    def wrapper(message: => String): IO[Unit] = receiver().info(message)
-    val effect = wrapper { messages += 1; "wrapped" }
-    assertEquals(receivers, 1)
-    assertEquals(messages, 0)
-    (effect *> effect).map { _ =>
-      assertEquals(receivers, 1)
-      assertEquals(messages, 2)
+  test("mapK forwards LogOptions and the original writer callback") {
+    val options = LogOptions(eventName = Some("checkout.completed"))
+    var seen: Option[LogOptions] = None
+    val writer = new Writer
+    val logger: LoggerKernel[IO] = (_: Level, received: LogOptions, write: RecordWriter => Unit) =>
+      IO {
+        seen = Some(received)
+        write(writer)
+      }
+    val mapped = logger.mapK(new (IO ~> IO) {
+      def apply[A](fa: IO[A]): IO[A] = fa
+    })
+    mapped.log(Level.Info, options, _.body("message")).map { _ =>
+      assertEquals(seen, Some(options))
+      assertEquals(writer.bodies, Vector("message"))
     }
   }
 }

@@ -17,13 +17,12 @@
 package org.typelevel.log4cats
 
 import cats.~>
+import cats.effect.kernel.Sync
 
 /**
- * A backend-independent, single-operation logging capability.
- *
- * Implementations decide whether to invoke `write`. Effectful backends must defer it until effect
- * execution, skip it when disabled, and invoke it once per accepted execution. A writer is valid
- * only during its callback. Helpers defer messages and events; event names and causes are strict.
+ * A single-operation logging capability. Effectful backends defer `write` until execution, skip it
+ * for disabled calls, and invoke it once per accepted execution. The writer is valid only during
+ * its callback. Severity helpers defer message evaluation and capture causes strictly.
  */
 trait LoggerKernel[F[_]] extends LoggerKernelMacro[F] {
   def log(level: Level, options: LogOptions, write: RecordWriter => Unit): F[Unit]
@@ -35,21 +34,18 @@ trait LoggerKernel[F[_]] extends LoggerKernelMacro[F] {
         fk(underlying.log(level, options, write))
     }
   }
-
 }
 
 object LoggerKernel {
   def apply[F[_]](implicit logger: LoggerKernel[F]): LoggerKernel[F] = logger
 
   /**
-   * Use an existing structured logger as a kernel.
-   *
-   * A legacy destination cannot preserve arbitrary typed fields or an event name separately from
-   * its message. The caller explicitly chooses their rendering; MDC and causes remain separate. The
-   * early enablement check cannot see MDC supplied by the deferred writer. Backend-specific
-   * attachments are ignored because the legacy destination has no attachment contract.
+   * Adapt an existing self-aware structured logger using an explicit policy for rendering a message
+   * and optional event name. Attachments have no corresponding legacy operation. The early query
+   * cannot see writer MDC.
    */
-  def fromLogger[F[_]: cats.effect.kernel.Sync](logger: SelfAwareStructuredLogger[F])(
-      render: (Body, Fields, Option[String]) => String
-  ): LoggerKernel[F] = internal.LoggerKernelBridge.fromLogger(logger, render)
+  def fromLogger[F[_]: Sync](
+      logger: SelfAwareStructuredLogger[F]
+  )(render: (String, Option[String]) => String): LoggerKernel[F] =
+    internal.LoggerKernelBridge.fromLogger(logger, render)
 }

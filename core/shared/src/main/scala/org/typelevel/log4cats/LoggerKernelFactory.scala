@@ -16,27 +16,26 @@
 
 package org.typelevel.log4cats
 
+import cats.effect.kernel.Sync
+
 trait LoggerKernelFactory[F[_]] {
   def fromName(name: String): F[LoggerKernel[F]]
-
   def fromClass(clazz: Class[_]): F[LoggerKernel[F]] = fromName(clazz.getName)
-
   def getLoggerFromName(name: String): LoggerKernel[F]
-
   def getLoggerFromClass(clazz: Class[_]): LoggerKernel[F] = getLoggerFromName(clazz.getName)
 }
 
 object LoggerKernelFactory {
   def apply[F[_]](implicit factory: LoggerKernelFactory[F]): LoggerKernelFactory[F] = factory
 
-  /** Reuse an existing factory with the explicit rendering policy of `LoggerKernel.fromLogger`. */
-  def fromLoggerFactory[F[_]](factory: LoggerFactory[F])(
-      render: (Body, Fields, Option[String]) => String
-  )(implicit F: cats.effect.kernel.Sync[F]): LoggerKernelFactory[F] = new LoggerKernelFactory[F] {
+  def fromLoggerFactory[F[_]: Sync](factory: LoggerFactory[F])(
+      render: (String, Option[String]) => String
+  ): LoggerKernelFactory[F] = new LoggerKernelFactory[F] {
+    private val F = Sync[F]
     def getLoggerFromName(name: String): LoggerKernel[F] =
       LoggerKernel.fromLogger(factory.getLoggerFromName(name))(render)
 
     def fromName(name: String): F[LoggerKernel[F]] =
-      F.map(F.defer(factory.fromName(name)))(logger => LoggerKernel.fromLogger(logger)(render))
+      F.map(F.defer(factory.fromName(name)))(LoggerKernel.fromLogger(_)(render))
   }
 }

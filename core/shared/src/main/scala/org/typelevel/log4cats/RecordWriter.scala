@@ -16,24 +16,9 @@
 
 package org.typelevel.log4cats
 
-import org.typelevel.log4cats.encoding.Encoder
-
-/**
- * A backend-owned record builder, valid only while the logging callback runs.
- *
- * The last body and cause win. Repeated field names and MDC names use their last value,
- * independently in each channel. Domain values are retained by reference until the backend encodes
- * the record.
- */
+/** A backend-owned writer, valid only during the logging callback. Last writes win. */
 trait RecordWriter {
-
-  def body[A](value: A)(implicit encoder: Encoder[A]): Unit
-  def body(value: Body): Unit
-  def field[A](name: String, value: A)(implicit encoder: Encoder[A]): Unit
-  def fields(value: Fields): Unit
-
-  def mdc(name: String, value: String): Unit
-  def mdc(value: Mdc): Unit
-
+  def body(message: String): Unit
   def cause(error: Throwable): Unit
+  def mdc(name: String, value: String): Unit
 }

@@ -59,7 +59,7 @@ private[slf4j] final class DirectLogger[F[_]](native: Logger)(implicit F: Sync[F
         case Level.Debug => native.isDebugEnabled(value)
         case Level.Info => native.isInfoEnabled(value)
         case Level.Warn => native.isWarnEnabled(value)
-        case Level.Error | Level.Fatal => native.isErrorEnabled(value)
+        case Level.Error => native.isErrorEnabled(value)
       }
   }
 
@@ -94,6 +94,6 @@ private[slf4j] final class DirectLogger[F[_]](native: Logger)(implicit F: Sync[F
     case Level.Debug => JLevel.DEBUG
     case Level.Info => JLevel.INFO
     case Level.Warn => JLevel.WARN
-    case Level.Error | Level.Fatal => JLevel.ERROR
+    case Level.Error => JLevel.ERROR
   }
 }

@@ -16,8 +16,7 @@
 
 package org.typelevel.log4cats.slf4j
 
-import org.typelevel.log4cats.SelfAwareStructuredLogger
-import org.typelevel.log4cats.Level
+import org.typelevel.log4cats.{Level, SelfAwareStructuredLogger}
 
 /** The existing API is a facade, not a SAM subtype or a cast of the new API. */
 private[slf4j] final class LegacySlf4jLogger[F[_]](

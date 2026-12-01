@@ -19,7 +19,7 @@ package org.typelevel.log4cats.slf4j
 import cats.effect.{Sync, SyncIO}
 import org.slf4j.{ILoggerFactory, LoggerFactory => JLoggerFactory, Marker}
 import org.typelevel.vault.{Key, Vault}
-import org.typelevel.log4cats.{LoggerKernel, LoggerKernelFactory, Scope}
+import org.typelevel.log4cats.{LoggerFactory, LoggerKernel, LoggerKernelFactory}
 
 /** Direct SLF4J logging with separate kernel and legacy views. */
 object Slf4j {
@@ -32,7 +32,7 @@ object Slf4j {
     attachments.lookup(markerKey)
 
   trait Factory[F[_]] extends LoggerKernelFactory[F] {
-    def legacy: org.typelevel.log4cats.LoggerFactory[F]
+    def legacy: LoggerFactory[F]
   }
 
   def factory[F[_]: Sync]: Factory[F] = factory(JLoggerFactory.getILoggerFactory)
@@ -40,15 +40,14 @@ object Slf4j {
   def factory[F[_]](native: ILoggerFactory)(implicit F: Sync[F]): Factory[F] =
     new Factory[F] {
       private def bind(name: String): DirectLogger[F] =
-        new DirectLogger[F](native.getLogger(Scope(name).name))
+        new DirectLogger[F](native.getLogger(name))
 
       def getLoggerFromName(name: String): LoggerKernel[F] = bind(name)
       def fromName(name: String): F[LoggerKernel[F]] = F.delay(getLoggerFromName(name))
 
-      val legacy: org.typelevel.log4cats.LoggerFactory[F] =
-        new org.typelevel.log4cats.LoggerFactory[F] {
+      val legacy: LoggerFactory[F] =
+        new LoggerFactory[F] {
           def getLoggerFromName(name: String): LoggerType =
-            // Legacy lookup retains SLF4J's valid empty logger name.
             new LegacySlf4jLogger[F](new DirectLogger[F](native.getLogger(name)))
           def fromName(name: String): F[LoggerType] = F.delay(getLoggerFromName(name))
         }

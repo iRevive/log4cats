@@ -36,9 +36,6 @@ private[log4cats] trait LoggerKernelMacro[F[_]] {
   final def error(message: => String): F[Unit] = macro LoggerKernelMacro.message
   final def error(message: => String, cause: Throwable): F[Unit] =
     macro LoggerKernelMacro.messageWithCause
-  final def fatal(message: => String): F[Unit] = macro LoggerKernelMacro.message
-  final def fatal(message: => String, cause: Throwable): F[Unit] =
-    macro LoggerKernelMacro.messageWithCause
 }
 
 object LoggerKernelMacro {

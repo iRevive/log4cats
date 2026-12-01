@@ -51,8 +51,7 @@ final class InlineFrontendSuite extends CatsEffectSuite {
       logger.debug("debug"),
       logger.info("info", cause),
       logger.warn("warn"),
-      logger.error("error"),
-      logger.fatal("fatal")
+      logger.error("error")
     )
     assertEquals(messages, 0)
     calls.sequence_ *> calls.sequence_ map { _ =>
@@ -61,11 +60,11 @@ final class InlineFrontendSuite extends CatsEffectSuite {
         levels,
         Vector
           .fill(2)(
-            Vector(Level.Trace, Level.Debug, Level.Info, Level.Warn, Level.Error, Level.Fatal)
+            Vector(Level.Trace, Level.Debug, Level.Info, Level.Warn, Level.Error)
           )
           .flatten
       )
-      assertEquals(writer.bodies.size, 12)
+      assertEquals(writer.bodies.size, 10)
       assertEquals(writer.causes, Vector(cause, cause))
     }
   }

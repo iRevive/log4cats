@@ -64,13 +64,4 @@ private[log4cats] trait LoggerKernelMacro[F[_]] {
       writer.cause(cause)
     })
 
-  inline final def fatal(inline message: String): F[Unit] =
-    log(Level.Fatal, LogOptions(), writer => writer.body(message))
-
-  inline final def fatal(inline message: String, cause: Throwable): F[Unit] =
-    log(Level.Fatal, LogOptions(), writer => {
-      writer.body(message)
-      writer.cause(cause)
-    })
-
 }

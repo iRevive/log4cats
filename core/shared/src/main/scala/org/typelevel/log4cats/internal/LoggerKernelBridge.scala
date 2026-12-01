@@ -17,7 +17,14 @@
 package org.typelevel.log4cats.internal
 
 import cats.effect.kernel.Sync
-import org.typelevel.log4cats._
+import org.typelevel.log4cats.{
+  Level,
+  LogOptions,
+  Logger,
+  LoggerKernel,
+  RecordWriter,
+  SelfAwareStructuredLogger
+}
 
 private[log4cats] object LoggerKernelBridge {
   def toLogger[F[_]](kernel: LoggerKernel[F]): Logger[F] = new Logger[F] {
@@ -97,7 +104,7 @@ private[log4cats] object LoggerKernelBridge {
         case Level.Debug => logger.isDebugEnabled
         case Level.Info => logger.isInfoEnabled
         case Level.Warn => logger.isWarnEnabled
-        case Level.Error | Level.Fatal => logger.isErrorEnabled
+        case Level.Error => logger.isErrorEnabled
       }
 
       private def dispatch(level: Level, eventName: Option[String], record: RecordData): F[Unit] = {
@@ -116,7 +123,7 @@ private[log4cats] object LoggerKernelBridge {
             record.cause.fold(logger.info(mdc)(message))(cause => logger.info(mdc, cause)(message))
           case Level.Warn =>
             record.cause.fold(logger.warn(mdc)(message))(cause => logger.warn(mdc, cause)(message))
-          case Level.Error | Level.Fatal =>
+          case Level.Error =>
             record.cause.fold(logger.error(mdc)(message))(cause =>
               logger.error(mdc, cause)(message)
             )

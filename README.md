@@ -172,57 +172,6 @@ class LoggerUsingService[F[_]: LoggerFactory : Monad] {
 new LoggerUsingService[IO].use("foo")
 ```
 
-## Minimal logging kernel
-
-`LoggerKernel` adds one operation to implement:
-
-```scala
-def log(level: Level, options: LogOptions, write: RecordWriter => Unit): F[Unit]
-```
-
-`LogOptions` carries an optional event name and typed Vault attachments before the callback runs.
-`RecordWriter` has only `body(message: String)`, `cause(error: Throwable)`, and
-`mdc(name: String, value: String)`. Scala 2 macros and Scala 3 inline helpers expand severity calls
-directly to `log`, putting the message inside the callback. Effectful backends defer the callback
-until execution, skip it when the level is disabled, and run it once for each accepted execution.
-The cause argument to a severity helper is evaluated when the call is constructed.
-
-The direct SLF4J integration provides a kernel and a legacy factory view:
-
-```scala
-import cats.effect.IO
-import org.typelevel.log4cats.{Level, LogOptions, RecordWriter}
-import org.typelevel.log4cats.slf4j.Slf4j
-
-val factory = Slf4j.factory[IO]
-val logger = factory.getLoggerFromName("checkout")
-val logged: IO[Unit] = logger.log(Level.Info, LogOptions(eventName = Some("checkout.completed")), (writer: RecordWriter) => {
-  writer.body("checkout complete")
-  writer.mdc("request.id", "req-42")
-})
-
-// Pass this factory to existing libraries.
-val legacy: org.typelevel.log4cats.LoggerFactory[IO] = factory.legacy
-```
-
-The writer is valid only during its callback. The SLF4J backend skips it for disabled calls, and
-restores thread MDC after emission. Its early check cannot see MDC written inside the callback;
-the legacy view retains enablement queries and checks legacy per-call MDC before evaluating a
-message. `Fatal` maps to SLF4J `ERROR`. SLF4J marker attachments can be supplied through
-`Slf4j.marker` or `org.typelevel.log4cats.slf4j.syntax.*`.
-
-The APIs remain separate. Import `org.typelevel.log4cats.syntax.kernel.*` for `kernel.toLogger`,
-which supplies the plain existing `Logger[F]` interface. `LoggerKernel.fromLogger(existingLogger)(render)`
-and `LoggerKernelFactory.fromLoggerFactory(existingFactory)(render)` adapt existing self-aware
-structured loggers using `Sync[F]`; `existingLogger.toKernel(render)` and
-`existingFactory.toKernelFactory(render)` provide the same opt-in syntax. The renderer takes
-`(String, Option[String])` because this minimal kernel has no `Body` or `Fields` types. The early
-enablement check cannot see callback MDC, and attachments cannot be forwarded to the legacy
-destination. A generic kernel cannot supply self-aware queries from its single operation.
-
-`log4cats-slf4j` depends on SLF4J 2 and needs a compatible 2.x provider. The existing public
-logging traits retain their binary signatures.
-
 ## Using log4cats in tests
 
 See [here](testing/README.md) for details

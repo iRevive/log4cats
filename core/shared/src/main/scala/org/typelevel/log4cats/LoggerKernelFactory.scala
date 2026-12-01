@@ -20,9 +20,7 @@ import cats.effect.kernel.Sync
 
 trait LoggerKernelFactory[F[_]] {
   def fromName(name: String): F[LoggerKernel[F]]
-  def fromClass(clazz: Class[_]): F[LoggerKernel[F]] = fromName(clazz.getName)
   def getLoggerFromName(name: String): LoggerKernel[F]
-  def getLoggerFromClass(clazz: Class[_]): LoggerKernel[F] = getLoggerFromName(clazz.getName)
 }
 
 object LoggerKernelFactory {

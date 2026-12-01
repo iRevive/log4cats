@@ -16,12 +16,12 @@
 
 package org.typelevel.log4cats
 
-sealed abstract class Level(val rank: Int)
+sealed abstract class Level
 
 object Level {
-  case object Trace extends Level(0)
-  case object Debug extends Level(10)
-  case object Info extends Level(20)
-  case object Warn extends Level(30)
-  case object Error extends Level(40)
+  case object Trace extends Level
+  case object Debug extends Level
+  case object Info extends Level
+  case object Warn extends Level
+  case object Error extends Level
 }

@@ -26,19 +26,13 @@ import cats.~>
  * only during its callback. Helpers defer messages and events; event names and causes are strict.
  */
 trait LoggerKernel[F[_]] extends LoggerKernelMacro[F] {
-  def log(level: Level, eventName: Option[String], write: RecordWriter => Unit): F[Unit]
-
-  /**
-   * A message-logging view for existing APIs requiring `Logger[F]`. For structured context and
-   * enablement queries, use a backend's legacy factory view.
-   */
-  final def toLogger: Logger[F] = internal.LoggerKernelBridge.toLogger(this)
+  def log(level: Level, options: LogOptions, write: RecordWriter => Unit): F[Unit]
 
   final def mapK[G[_]](fk: F ~> G): LoggerKernel[G] = {
     val underlying = this
     new LoggerKernel[G] {
-      def log(level: Level, eventName: Option[String], write: RecordWriter => Unit): G[Unit] =
-        fk(underlying.log(level, eventName, write))
+      def log(level: Level, options: LogOptions, write: RecordWriter => Unit): G[Unit] =
+        fk(underlying.log(level, options, write))
     }
   }
 
@@ -52,7 +46,8 @@ object LoggerKernel {
    *
    * A legacy destination cannot preserve arbitrary typed fields or an event name separately from
    * its message. The caller explicitly chooses their rendering; MDC and causes remain separate. The
-   * early enablement check cannot see MDC supplied by the deferred writer.
+   * early enablement check cannot see MDC supplied by the deferred writer. Backend-specific
+   * attachments are ignored because the legacy destination has no attachment contract.
    */
   def fromLogger[F[_]: cats.effect.kernel.Sync](logger: SelfAwareStructuredLogger[F])(
       render: (Body, Fields, Option[String]) => String

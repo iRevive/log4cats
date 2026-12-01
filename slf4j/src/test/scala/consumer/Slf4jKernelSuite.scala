@@ -23,7 +23,7 @@ import ch.qos.logback.classic.spi.{ILoggingEvent, ThrowableProxy}
 import ch.qos.logback.core.read.ListAppender
 import munit.CatsEffectSuite
 import org.slf4j.{ILoggerFactory, MDC, Marker}
-import org.typelevel.log4cats.{Event, Field, Fields, Level, Mdc, RecordWriter}
+import org.typelevel.log4cats.{Event, Field, Fields, Level, LogOptions, Mdc, RecordWriter}
 import org.typelevel.log4cats.context.{ContextSource, LogContext}
 import org.typelevel.log4cats.encoding.{Encoder, ValueEncoding}
 import org.typelevel.log4cats.slf4j.Slf4j
@@ -62,6 +62,19 @@ final class Slf4jKernelSuite extends CatsEffectSuite {
         val pair = iterator.next()
         result += ((pair.key, pair.value))
       }
+    }
+    result.result()
+  }
+
+  private def nativeValues[A](values: java.util.List[A]): Vector[A] =
+    Vector.tabulate(values.size())(values.get)
+
+  private def mdcValues(values: java.util.Map[String, String]): Map[String, String] = {
+    val result = Map.newBuilder[String, String]
+    val iterator = values.entrySet().iterator()
+    while (iterator.hasNext) {
+      val entry = iterator.next()
+      result += ((entry.getKey, entry.getValue))
     }
     result.result()
   }
@@ -155,7 +168,7 @@ final class Slf4jKernelSuite extends CatsEffectSuite {
       val logger = Slf4j.factory[IO](ContextSource.empty[IO], context).getLoggerFromName("lazy")
       val effect = logger.log(
         Level.Info,
-        None,
+        LogOptions(),
         writer => {
           builds += 1
           writer.body("message")
@@ -426,7 +439,7 @@ final class Slf4jKernelSuite extends CatsEffectSuite {
           logger
             .log(
               Level.Info,
-              None,
+              LogOptions(),
               writer => {
                 escaped = writer
                 writer.body("success")
@@ -449,6 +462,292 @@ final class Slf4jKernelSuite extends CatsEffectSuite {
         } finally
           if (previous == null) MDC.clear() else MDC.setContextMap(previous)
       }
+    }
+  }
+
+  test(
+    "markers drive early acceptance, preserve laziness, and survive emission and call overrides"
+  ) {
+    import org.typelevel.log4cats.slf4j.syntax._
+    recording.use { case (native, appender) =>
+      val accepted = org.slf4j.MarkerFactory.getDetachedMarker("accept")
+      val rejected = org.slf4j.MarkerFactory.getDetachedMarker("reject")
+      native.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME).setLevel(NativeLevel.ERROR)
+      native.addTurboFilter(new ch.qos.logback.classic.turbo.TurboFilter {
+        override def decide(
+            marker: Marker,
+            logger: ch.qos.logback.classic.Logger,
+            level: NativeLevel,
+            format: String,
+            params: Array[AnyRef],
+            error: Throwable
+        ): ch.qos.logback.core.spi.FilterReply =
+          if (marker eq accepted) ch.qos.logback.core.spi.FilterReply.ACCEPT
+          else ch.qos.logback.core.spi.FilterReply.DENY
+      })
+      var builds = 0
+      val factory = Slf4j.factory[IO](Slf4j.Config(native = native))
+      val logger = factory.getLoggerFromName("markers")
+      val cause = new RuntimeException("cause")
+      val call = logger.withMarker(accepted).info({ builds += 1; "accepted" }, cause)
+      val overrideCall = logger
+        .withMarker(rejected)
+        .log(
+          Level.Info,
+          LogOptions(Some("override"), Slf4j.marker(accepted)),
+          writer => { builds += 1; writer.body("override") }
+        )
+      assertEquals(builds, 0)
+      for {
+        _ <- logger.withMarker(rejected).info { builds += 1; "rejected" }
+        _ <- call *> call *> overrideCall
+      } yield {
+        assertEquals(builds, 3)
+        val recorded = events(appender)
+        assertEquals(recorded.map(_.getMessage), Vector("accepted", "accepted", "override"))
+        assert(recorded.forall(_.getMarkerList.contains(accepted)))
+        assert(recorded.head.getThrowableProxy.asInstanceOf[ThrowableProxy].getThrowable eq cause)
+        assertEquals(fields(recorded.last)("event.name"), "override")
+      }
+    }
+  }
+
+  test("marker syntax forwards unrelated attachments and event metadata before the writer") {
+    import org.typelevel.log4cats.slf4j.syntax._
+    org.typelevel.vault.Key.newKey[IO, Object].map { key =>
+      val attachment = new Object
+      val marker = org.slf4j.MarkerFactory.getDetachedMarker("marker")
+      val options =
+        LogOptions(Some("event"), org.typelevel.vault.Vault.empty.insert(key, attachment))
+      var seen = Option.empty[LogOptions]
+      var builds = 0
+      val kernel: org.typelevel.log4cats.LoggerKernel[IO] =
+        (_: Level, metadata: LogOptions, _: RecordWriter => Unit) => {
+          seen = Some(metadata)
+          IO.unit
+        }
+      val _ = kernel.withMarker(marker).log(Level.Info, options, _ => builds += 1)
+      assertEquals(seen.map(_.eventName), Some(Some("event")))
+      assert(seen.flatMap(_.attachments.lookup(key)).exists(_ eq attachment))
+      assertEquals(builds, 0)
+    }
+  }
+
+  test("Native kernel policy leaves legacy ambient and per-call MDC checks intact") {
+    recording.use { case (native, appender) =>
+      native.addTurboFilter(new ch.qos.logback.classic.turbo.TurboFilter {
+        override def decide(
+            marker: Marker,
+            logger: ch.qos.logback.classic.Logger,
+            level: NativeLevel,
+            format: String,
+            params: Array[AnyRef],
+            error: Throwable
+        ): ch.qos.logback.core.spi.FilterReply =
+          if (MDC.get("ambient") == "yes" || MDC.get("call") == "yes")
+            ch.qos.logback.core.spi.FilterReply.ACCEPT
+          else ch.qos.logback.core.spi.FilterReply.DENY
+      })
+      val config = Slf4j.Config(native = native, enablement = Slf4j.Enablement.Native)
+      val factory = Slf4j.factory[IO](config)
+      val ambient = Slf4j
+        .factory[IO](ContextSource.const[IO](LogContext(mdc = Mdc("ambient" -> "yes"))), config)
+      for {
+        _ <- factory.getLoggerFromName("kernel").info("rejected")
+        _ <- factory.legacy.getLoggerFromName("legacy").info(Map("call" -> "yes"))("per call")
+        enabled <- ambient.legacy.getLoggerFromName("ambient").isInfoEnabled
+        _ <- ambient.legacy.getLoggerFromName("ambient").info("ambient")
+      } yield {
+        assert(enabled)
+        assertEquals(events(appender).map(_.getMessage), Vector("per call", "ambient"))
+      }
+    }
+  }
+
+  test("overlay exposes thread MDC to MDC-aware filters and restores it on rejection") {
+    recording.use { case (native, appender) =>
+      IO {
+        val previous = org.slf4j.MDC.getCopyOfContextMap
+        try {
+          org.slf4j.MDC.clear()
+          org.slf4j.MDC.put("legacy", "accepted")
+          native.addTurboFilter(new ch.qos.logback.classic.turbo.TurboFilter {
+            override def decide(
+                marker: org.slf4j.Marker,
+                logger: ch.qos.logback.classic.Logger,
+                level: NativeLevel,
+                format: String,
+                params: Array[AnyRef],
+                error: Throwable
+            ): ch.qos.logback.core.spi.FilterReply =
+              if (org.slf4j.MDC.get("legacy") == "accepted")
+                ch.qos.logback.core.spi.FilterReply.ACCEPT
+              else ch.qos.logback.core.spi.FilterReply.DENY
+          })
+          val source = ContextSource.const[SyncIO](LogContext(mdc = Mdc("request.id" -> "logical")))
+          val config = Slf4j.Config(native = native, mdcPolicy = Slf4j.MdcPolicy.Overlay)
+          val overlay = Slf4j.factory[SyncIO](source, config).getLoggerFromName("overlay")
+          val isolated = Slf4j
+            .factory[SyncIO](source, config.copy(mdcPolicy = Slf4j.MdcPolicy.Isolate))
+            .getLoggerFromName("isolated")
+          var builds = 0
+          isolated.info { builds += 1; "rejected" }.unsafeRunSync()
+          assertEquals(builds, 0)
+          assertEquals(mdcValues(org.slf4j.MDC.getCopyOfContextMap), Map("legacy" -> "accepted"))
+          val rejectedSource =
+            ContextSource.const[SyncIO](LogContext(mdc = Mdc("legacy" -> "denied")))
+          Slf4j
+            .factory[SyncIO](rejectedSource, config)
+            .getLoggerFromName("overlay-rejected")
+            .info { builds += 1; "rejected" }
+            .unsafeRunSync()
+          assertEquals(builds, 0)
+          assertEquals(mdcValues(org.slf4j.MDC.getCopyOfContextMap), Map("legacy" -> "accepted"))
+          overlay.info("accepted").unsafeRunSync()
+          assertEquals(appender.list.size(), 1)
+          assertEquals(
+            mdcValues(appender.list.get(0).getMDCPropertyMap),
+            Map("legacy" -> "accepted", "request.id" -> "logical")
+          )
+          assertEquals(mdcValues(org.slf4j.MDC.getCopyOfContextMap), Map("legacy" -> "accepted"))
+          overlay
+            .infoEvent(Event.message("call wins").withMdc("request.id", "call"))
+            .unsafeRunSync()
+          assertEquals(appender.list.get(1).getMDCPropertyMap.get("request.id"), "call")
+          val failure = new RuntimeException("callback failed")
+          val failed = overlay.infoEvent((throw failure): Event).attempt.unsafeRunSync()
+          assert(failed.swap.exists(_ eq failure))
+          assertEquals(appender.list.size(), 2)
+          assertEquals(mdcValues(org.slf4j.MDC.getCopyOfContextMap), Map("legacy" -> "accepted"))
+        } finally
+          if (previous == null) org.slf4j.MDC.clear() else org.slf4j.MDC.setContextMap(previous)
+      }
+    }
+  }
+
+  test("Native checks skip context reads and encoding for disabled direct calls") {
+    recording.use { case (native, appender) =>
+      var encodes = 0
+      var builds = 0
+      val encoder = new Encoder[Int] {
+        def encode[V](value: Int)(out: ValueEncoding[V]): V = {
+          encodes += 1; out.int64(value.toLong)
+        }
+      }
+      for {
+        reads <- Ref.of[IO, Int](0)
+        _ <- IO(native.getLogger("native-check").setLevel(NativeLevel.ERROR))
+        source = ContextSource.fromFields(
+          reads.update(_ + 1).as(Fields(Field("value", 42)(encoder)))
+        )
+        logger = Slf4j
+          .factory[IO](source, Slf4j.Config(native = native, enablement = Slf4j.Enablement.Native))
+          .getLoggerFromName("native-check")
+        before <- reads.get
+        _ <- logger.debug { builds += 1; "disabled" }.replicateA_(1000)
+        afterDisabled <- reads.get
+        _ <- IO {
+          assertEquals(encodes, 0)
+          assertEquals(builds, 0)
+          native.getLogger("native-check").setLevel(NativeLevel.INFO)
+        }
+        _ <- logger.info { builds += 1; "enabled" }
+        total <- reads.get
+      } yield {
+        assertEquals(before, 0)
+        assertEquals(afterDisabled, 0)
+        assertEquals(total, 1)
+        assertEquals(encodes, 1)
+        assertEquals(builds, 1)
+        assertEquals(appender.list.size(), 1)
+      }
+    }
+  }
+
+  test("MDC-aware logging uses logical MDC and differs explicitly from native-thread checks") {
+    recording.use { case (native, appender) =>
+      native.addTurboFilter(new ch.qos.logback.classic.turbo.TurboFilter {
+        override def decide(
+            marker: org.slf4j.Marker,
+            logger: ch.qos.logback.classic.Logger,
+            level: NativeLevel,
+            format: String,
+            params: Array[AnyRef],
+            error: Throwable
+        ): ch.qos.logback.core.spi.FilterReply =
+          if (org.slf4j.MDC.get("logical.request") == "req-42")
+            ch.qos.logback.core.spi.FilterReply.ACCEPT
+          else ch.qos.logback.core.spi.FilterReply.DENY
+      })
+      var encodes = 0
+      val encoder = new Encoder[Int] {
+        def encode[V](value: Int)(out: ValueEncoding[V]): V = {
+          encodes += 1; out.int64(value.toLong)
+        }
+      }
+      for {
+        reads <- Ref.of[IO, Int](0)
+        source = ContextSource(
+          reads
+            .update(_ + 1)
+            .as(LogContext(Mdc("logical.request" -> "req-42"), Fields(Field("value", 1)(encoder))))
+        )
+        aware = Slf4j.factory[IO](source, Slf4j.Config(native = native)).getLoggerFromName("aware")
+        cheap = Slf4j
+          .factory[IO](source, Slf4j.Config(native = native, enablement = Slf4j.Enablement.Native))
+          .getLoggerFromName("native")
+        _ <- aware.debug("accepted")
+        _ <- cheap.debug("rejected")
+        count <- reads.get
+      } yield {
+        assertEquals(count, 1)
+        assertEquals(encodes, 1)
+        assertEquals(appender.list.size(), 1)
+      }
+    }
+  }
+
+  test("Native disabled checks do not evaluate a failing context source") {
+    val failure = new RuntimeException("context unavailable")
+    recording.use { case (native, _) =>
+      native.getLogger("disabled-source").setLevel(NativeLevel.ERROR)
+      val source = ContextSource.fromFields(IO.raiseError[Fields](failure))
+      val cheap = Slf4j
+        .factory[IO](source, Slf4j.Config(native = native, enablement = Slf4j.Enablement.Native))
+        .getLoggerFromName("disabled-source")
+      val aware = Slf4j
+        .factory[IO](source, Slf4j.Config(native = native))
+        .getLoggerFromName("disabled-source")
+      for {
+        _ <- cheap.debug("disabled")
+        failed <- aware.debug("disabled").attempt
+      } yield assertEquals(failed, Left(failure): Either[Throwable, Unit])
+    }
+  }
+
+  test("SLF4J preserves BigDecimal bodies and native nested field values") {
+    recording.use { case (native, appender) =>
+      val decimal =
+        BigDecimal(new java.math.BigDecimal("12345678901234567890.123456789012345678901234567890"))
+      Slf4j
+        .factory[IO](Slf4j.Config(native = native))
+        .getLoggerFromName("exact")
+        .infoEvent(
+          Event
+            .body(decimal)
+            .withField("decimal", decimal.bigDecimal)
+            .withField("nested", List(-decimal, decimal))
+        )
+        .map { _ =>
+          val event = appender.list.get(0)
+          assertEquals(event.getFormattedMessage, decimal.bigDecimal.toString)
+          val encoded = fields(event)
+          assertEquals(encoded("decimal"), decimal.bigDecimal)
+          assertEquals(
+            nativeValues(encoded("nested").asInstanceOf[java.util.List[java.math.BigDecimal]]),
+            Vector((-decimal).bigDecimal, decimal.bigDecimal)
+          )
+        }
     }
   }
 }

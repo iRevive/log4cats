@@ -71,7 +71,7 @@ object LoggerKernelMacro {
     val writer = TermName(c.freshName("writer"))
     q"""${c.prefix}.log(
       _root_.org.typelevel.log4cats.Level.$level,
-      _root_.scala.None,
+      _root_.org.typelevel.log4cats.LogOptions(),
       ($writer: _root_.org.typelevel.log4cats.RecordWriter) =>
         $writer.body[_root_.java.lang.String]($message)(_root_.org.typelevel.log4cats.encoding.Encoder.stringEncoder)
     )"""
@@ -88,7 +88,7 @@ object LoggerKernelMacro {
       val $capturedCause: _root_.java.lang.Throwable = $cause
       $receiver.log(
         _root_.org.typelevel.log4cats.Level.$level,
-        _root_.scala.None,
+        _root_.org.typelevel.log4cats.LogOptions(),
         ($writer: _root_.org.typelevel.log4cats.RecordWriter) => {
           $writer.body[_root_.java.lang.String]($message)(_root_.org.typelevel.log4cats.encoding.Encoder.stringEncoder)
           $writer.cause($capturedCause)
@@ -105,7 +105,7 @@ object LoggerKernelMacro {
     val writer = TermName(c.freshName("writer"))
     q"""${c.prefix}.log(
       _root_.org.typelevel.log4cats.Level.$level,
-      _root_.scala.None,
+      _root_.org.typelevel.log4cats.LogOptions(),
       ($writer: _root_.org.typelevel.log4cats.RecordWriter) => ($event: _root_.org.typelevel.log4cats.Event).writeTo($writer)
     )"""
   }
@@ -118,7 +118,7 @@ object LoggerKernelMacro {
     val writer = TermName(c.freshName("writer"))
     q"""${c.prefix}.log(
       _root_.org.typelevel.log4cats.Level.$level,
-      _root_.scala.Some($name),
+      _root_.org.typelevel.log4cats.LogOptions(_root_.scala.Some($name)),
       ($writer: _root_.org.typelevel.log4cats.RecordWriter) =>
         ($event: _root_.org.typelevel.log4cats.Event).writeTo($writer)
     )"""
@@ -131,7 +131,7 @@ object LoggerKernelMacro {
     val writer = TermName(c.freshName("writer"))
     q"""${c.prefix}.log(
       $level,
-      $eventName,
+      _root_.org.typelevel.log4cats.LogOptions($eventName),
       ($writer: _root_.org.typelevel.log4cats.RecordWriter) => ($event: _root_.org.typelevel.log4cats.Event).writeTo($writer)
     )"""
   }

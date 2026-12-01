@@ -16,6 +16,7 @@
 
 package consumer
 
+import org.typelevel.log4cats.LogOptions
 import cats.effect.IO
 import munit.CatsEffectSuite
 import org.typelevel.log4cats.encoding.{Encoder, ValueEncoding}
@@ -31,7 +32,7 @@ final class InlineFrontendSuite extends CatsEffectSuite {
     assertEquals(shadowed, (1, 2))
     val writer = new RecordingWriter
     val logger: LoggerKernel[IO] =
-      (_: Level, _: Option[java.lang.String], write: RecordWriter => Unit) => IO(write(writer))
+      (_: Level, _: LogOptions, write: RecordWriter => Unit) => IO(write(writer))
     val cause = new RuntimeException("failure")
     logger.info("text", cause).map { _ =>
       assertEquals(writer.bodies, Vector(Value.Text("text")))
@@ -65,8 +66,8 @@ final class InlineFrontendSuite extends CatsEffectSuite {
     var names = Vector.empty[Option[String]]
     val cause = new RuntimeException("cause")
     val logger: LoggerKernel[IO] =
-      (level: Level, name: Option[String], write: RecordWriter => Unit) =>
-        IO { levels :+= level; names :+= name; write(writer) }
+      (level: Level, options: LogOptions, write: RecordWriter => Unit) =>
+        IO { levels :+= level; names :+= options.eventName; write(writer) }
     val calls = List(
       logger.trace("trace"),
       logger.debug("debug"),
@@ -125,7 +126,7 @@ final class InlineFrontendSuite extends CatsEffectSuite {
     val writer = new RecordingWriter
     def receiver(): LoggerKernel[IO] = {
       order :+= "receiver"
-      (_: Level, _: Option[String], write: RecordWriter => Unit) => {
+      (_: Level, _: LogOptions, write: RecordWriter => Unit) => {
         order :+= "submit"
         IO(write(writer))
       }
@@ -154,7 +155,7 @@ final class InlineFrontendSuite extends CatsEffectSuite {
     var causes = 0
     val failure = new RuntimeException("cause")
     val disabled: LoggerKernel[IO] =
-      (_: Level, _: Option[String], _: RecordWriter => Unit) => IO.unit
+      (_: Level, _: LogOptions, _: RecordWriter => Unit) => IO.unit
     val effect = disabled.warn({ messages += 1; "skipped" }, { causes += 1; failure })
     assertEquals(causes, 1)
     assertEquals(messages, 0)
@@ -173,9 +174,9 @@ final class InlineFrontendSuite extends CatsEffectSuite {
     val writer = new RecordingWriter
     def receiver(): LoggerKernel[IO] = {
       order :+= "receiver"
-      (_: Level, name: Option[String], write: RecordWriter => Unit) => {
+      (_: Level, options: LogOptions, write: RecordWriter => Unit) => {
         order :+= "submit"
-        IO { names :+= name; write(writer) }
+        IO { names :+= options.eventName; write(writer) }
       }
     }
     def name(): String = { order :+= "name"; "named.event" }
@@ -192,7 +193,7 @@ final class InlineFrontendSuite extends CatsEffectSuite {
     var messages = 0
     var events = 0
     val logger: LoggerKernel[IO] =
-      (_: Level, _: Option[String], write: RecordWriter => Unit) => IO(write(writer))
+      (_: Level, _: LogOptions, write: RecordWriter => Unit) => IO(write(writer))
     val message = logger.info { messages += 1; messages.toString }
     val event = logger.infoEvent { events += 1; Event.message(events.toString) }
     assertEquals(messages, 0)
@@ -210,9 +211,9 @@ final class InlineFrontendSuite extends CatsEffectSuite {
   test("rejection skips message and event exceptions; acceptance raises them inside IO") {
     val failure = new RuntimeException("deferred")
     val disabled: LoggerKernel[IO] =
-      (_: Level, _: Option[String], _: RecordWriter => Unit) => IO.unit
+      (_: Level, _: LogOptions, _: RecordWriter => Unit) => IO.unit
     val enabled: LoggerKernel[IO] =
-      (_: Level, _: Option[String], write: RecordWriter => Unit) => IO(write(new RecordingWriter))
+      (_: Level, _: LogOptions, write: RecordWriter => Unit) => IO(write(new RecordingWriter))
     val message = enabled.info(fail[String](failure))
     val event = enabled.infoEvent((throw failure): Event)
     for {
@@ -232,7 +233,7 @@ final class InlineFrontendSuite extends CatsEffectSuite {
     val writer = new RecordingWriter
     def receiver(): LoggerKernel[IO] = {
       order :+= "receiver"
-      (_: Level, _: Option[String], write: RecordWriter => Unit) => IO(write(writer))
+      (_: Level, _: LogOptions, write: RecordWriter => Unit) => IO(write(writer))
     }
     def level(): Level = { order :+= "level"; Level.Info }
     def name(): Option[String] = { order :+= "name"; Some("event") }
@@ -251,7 +252,7 @@ final class InlineFrontendSuite extends CatsEffectSuite {
   ) {
     val writer = new RecordingWriter
     val logger: LoggerKernel[IO] =
-      (_: Level, _: Option[String], write: RecordWriter => Unit) => IO(write(writer))
+      (_: Level, _: LogOptions, write: RecordWriter => Unit) => IO(write(writer))
     val failure = new RuntimeException("field")
     val failing =
       logger.infoEvent(Event.message("body").withField[String]("key", fail[String](failure)))
@@ -270,7 +271,7 @@ final class InlineFrontendSuite extends CatsEffectSuite {
     val writer = new RecordingWriter
     def receiver(): LoggerKernel[IO] = {
       receivers += 1
-      (_: Level, _: Option[String], write: RecordWriter => Unit) => IO(write(writer))
+      (_: Level, _: LogOptions, write: RecordWriter => Unit) => IO(write(writer))
     }
     def wrapper(message: => String): IO[Unit] = receiver().info(message)
     val effect = wrapper { messages += 1; "wrapped" }

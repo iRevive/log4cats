@@ -23,10 +23,12 @@ import ch.qos.logback.classic.spi.{ILoggingEvent, ThrowableProxy}
 import ch.qos.logback.core.read.ListAppender
 import munit.CatsEffectSuite
 import org.slf4j.{ILoggerFactory, MDC, Marker}
-import org.typelevel.log4cats.{Event, Field, Fields, Level, LogOptions, Mdc, RecordWriter}
+import org.typelevel.log4cats.{Body, Event, Field, Fields, Level, LogOptions, Mdc, RecordWriter}
 import org.typelevel.log4cats.context.{ContextSource, LogContext}
 import org.typelevel.log4cats.encoding.{Encoder, ValueEncoding}
 import org.typelevel.log4cats.slf4j.Slf4j
+import org.typelevel.log4cats.syntax.kernel._
+import org.typelevel.log4cats.value.Value
 
 final class Slf4jKernelSuite extends CatsEffectSuite {
   private def recording: Resource[IO, (LoggerContext, ListAppender[ILoggingEvent])] =
@@ -100,10 +102,10 @@ final class Slf4jKernelSuite extends CatsEffectSuite {
         _ <- IO(assertEquals(lookups, 2))
         direct <- IO(factory.getLoggerFromClass(classOf[String]))
         _ <- direct.info("direct")
-        invalid <- factory.fromName("").attempt
+        invalid <- factory.fromName(null).attempt
       } yield {
         assert(invalid.isLeft)
-        assertEquals(lookups, 3)
+        assertEquals(lookups, 4)
         assertEquals(
           events(appender).map(_.getMessage),
           Vector("first", "second", "third", "direct")
@@ -748,6 +750,44 @@ final class Slf4jKernelSuite extends CatsEffectSuite {
             Vector((-decimal).bigDecimal, decimal.bigDecimal)
           )
         }
+    }
+  }
+
+  test("kernel factory delegates empty names to SLF4J") {
+    recording.use { case (native, appender) =>
+      val factory = Slf4j.factory[IO](ContextSource.empty[IO], native)
+      for {
+        _ <- factory.getLoggerFromName("").info("pure lookup")
+        logger <- factory.fromName("")
+        _ <- logger.info("effectful lookup")
+      } yield {
+        assertEquals(events(appender).map(_.getLoggerName), Vector("", ""))
+        assertEquals(events(appender).map(_.getMessage), Vector("pure lookup", "effectful lookup"))
+      }
+    }
+  }
+
+  test("reverse adapter syntax passes bodies, fields and event names to the renderer") {
+    recording.use { case (native, appender) =>
+      val legacy = Slf4j.factory[IO](ContextSource.empty[IO], native).legacy
+      val render = (body: Body, fields: Fields, name: Option[String]) => {
+        assertEquals(body.encode(ValueEncoding.value), Value.Text("complete"): Value)
+        assertEquals(
+          fields.encode(ValueEncoding.value),
+          Value.Obj(Map("count" -> Value.Int64(2))): Value
+        )
+        assertEquals(name, Some("checkout.completed"))
+        "rendered"
+      }
+      val factory = legacy.toKernelFactory(render)
+      val direct = legacy.getLoggerFromName("direct").toKernel(render)
+      val event = Event.body("complete").withField("count", 2)
+      for {
+        _ <- direct.infoEvent("checkout.completed")(event)
+        _ <- factory.getLoggerFromName("pure").infoEvent("checkout.completed")(event)
+        logger <- factory.fromName("effectful")
+        _ <- logger.infoEvent("checkout.completed")(event)
+      } yield assertEquals(events(appender).map(_.getMessage), Vector.fill(3)("rendered"))
     }
   }
 }

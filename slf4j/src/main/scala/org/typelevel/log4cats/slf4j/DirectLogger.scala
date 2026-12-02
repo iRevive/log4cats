@@ -21,8 +21,10 @@ import cats.syntax.all._
 import org.typelevel.log4cats.context.{ContextSource, LogContext}
 import org.slf4j.{Logger, MDC, Marker}
 import org.slf4j.event.{KeyValuePair, Level => JLevel}
-import org.typelevel.log4cats.{Body, Fields, Level, LogOptions, Mdc, RecordWriter}
+import org.typelevel.log4cats.{Body, Fields, Level, LogOptions, LoggerKernel, Mdc, RecordWriter}
 import org.typelevel.log4cats.internal.AccumulatingRecordWriter
+import org.typelevel.log4cats.encoding.FieldSink
+import java.util.HashMap
 
 private[slf4j] final class DirectLogger[F[_]](
     native: Logger,
@@ -30,7 +32,7 @@ private[slf4j] final class DirectLogger[F[_]](
     enablement: Slf4j.Enablement = Slf4j.Enablement.MdcAware,
     mdcPolicy: Slf4j.MdcPolicy = Slf4j.MdcPolicy.Isolate
 )(implicit F: Sync[F])
-    extends org.typelevel.log4cats.LoggerKernel[F] {
+    extends LoggerKernel[F] {
   def log(level: Level, options: LogOptions, write: RecordWriter => Unit): F[Unit] = {
     val eventName = options.eventName
     val marker = Slf4j.markerFrom(options.attachments)
@@ -132,7 +134,7 @@ private[slf4j] final class DirectLogger[F[_]](
     val selected = eventName.fold(fields)(_ => fields.filterNames(_ != "event.name"))
     selected.writeTo(
       Slf4jEncoding.native,
-      new org.typelevel.log4cats.encoding.FieldSink[AnyRef] {
+      new FieldSink[AnyRef] {
         def put(name: String, value: AnyRef): Unit = {
           values += new KeyValuePair(name, value)
           ()
@@ -181,7 +183,7 @@ private[slf4j] final class DirectLogger[F[_]](
     try {
       mdcPolicy match {
         case Slf4j.MdcPolicy.Isolate =>
-          val installed = new java.util.HashMap[String, String]()
+          val installed = new HashMap[String, String]()
           fields.foreach { case (name, value) => installed.put(name, value) }
           MDC.setContextMap(installed)
         case Slf4j.MdcPolicy.Overlay => fields.foreach { case (key, value) => MDC.put(key, value) }

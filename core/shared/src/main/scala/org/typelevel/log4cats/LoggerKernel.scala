@@ -17,9 +17,11 @@
 package org.typelevel.log4cats
 
 import cats.~>
+import cats.effect.kernel.Sync
+import org.typelevel.log4cats.internal.LoggerKernelBridge
 
 /**
- * A backend-independent, single-operation logging capability.
+ * A single-operation logging capability.
  *
  * Implementations decide whether to invoke `write`. Effectful backends must defer it until effect
  * execution, skip it when disabled, and invoke it once per accepted execution. A writer is valid
@@ -42,14 +44,14 @@ object LoggerKernel {
   def apply[F[_]](implicit logger: LoggerKernel[F]): LoggerKernel[F] = logger
 
   /**
-   * Use an existing structured logger as a kernel.
+   * Adapt an existing self-aware structured logger with an explicit rendering policy.
    *
    * A legacy destination cannot preserve arbitrary typed fields or an event name separately from
    * its message. The caller explicitly chooses their rendering; MDC and causes remain separate. The
    * early enablement check cannot see MDC supplied by the deferred writer. Backend-specific
    * attachments are ignored because the legacy destination has no attachment contract.
    */
-  def fromLogger[F[_]: cats.effect.kernel.Sync](logger: SelfAwareStructuredLogger[F])(
+  def fromLogger[F[_]: Sync](logger: SelfAwareStructuredLogger[F])(
       render: (Body, Fields, Option[String]) => String
-  ): LoggerKernel[F] = internal.LoggerKernelBridge.fromLogger(logger, render)
+  ): LoggerKernel[F] = LoggerKernelBridge.fromLogger(logger, render)
 }

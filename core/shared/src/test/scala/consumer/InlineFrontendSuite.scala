@@ -23,6 +23,8 @@ import munit.CatsEffectSuite
 import org.typelevel.log4cats.{Level, LogOptions, LoggerKernel, RecordWriter}
 
 final class InlineFrontendSuite extends CatsEffectSuite {
+  // Applications can use their own Logger name for the kernel API.
+  private type Logger[F[_]] = LoggerKernel[F]
   private final class Writer extends RecordWriter {
     var bodies = Vector.empty[String]
     var causes = Vector.empty[Throwable]
@@ -41,7 +43,7 @@ final class InlineFrontendSuite extends CatsEffectSuite {
     val cause = new RuntimeException("cause")
     var messages = 0
     var levels = Vector.empty[Level]
-    val logger: LoggerKernel[IO] = (level: Level, _: LogOptions, write: RecordWriter => Unit) =>
+    val logger: Logger[IO] = (level: Level, _: LogOptions, write: RecordWriter => Unit) =>
       IO {
         levels :+= level
         write(writer)
@@ -49,7 +51,7 @@ final class InlineFrontendSuite extends CatsEffectSuite {
     val calls = List(
       logger.trace { messages += 1; "trace" },
       logger.debug("debug"),
-      logger.info("info", cause),
+      logger.info(cause)("info"),
       logger.warn("warn"),
       logger.error("error")
     )
@@ -71,9 +73,9 @@ final class InlineFrontendSuite extends CatsEffectSuite {
 
   test("disabled calls skip the message and accepted calls rerun it") {
     var evaluated = 0
-    val disabled: LoggerKernel[IO] = (_: Level, _: LogOptions, _: RecordWriter => Unit) => IO.unit
+    val disabled: Logger[IO] = (_: Level, _: LogOptions, _: RecordWriter => Unit) => IO.unit
     val writer = new Writer
-    val enabled: LoggerKernel[IO] =
+    val enabled: Logger[IO] =
       (_: Level, _: LogOptions, write: RecordWriter => Unit) => IO(write(writer))
     val skip = disabled.info { evaluated += 1; "skip" }
     val run = enabled.info { evaluated += 1; "run" }
@@ -87,7 +89,7 @@ final class InlineFrontendSuite extends CatsEffectSuite {
     val options = LogOptions(eventName = Some("checkout.completed"))
     var seen: Option[LogOptions] = None
     val writer = new Writer
-    val logger: LoggerKernel[IO] = (_: Level, received: LogOptions, write: RecordWriter => Unit) =>
+    val logger: Logger[IO] = (_: Level, received: LogOptions, write: RecordWriter => Unit) =>
       IO {
         seen = Some(received)
         write(writer)

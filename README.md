@@ -172,6 +172,13 @@ class LoggerUsingService[F[_]: LoggerFactory : Monad] {
 new LoggerUsingService[IO].use("foo")
 ```
 
+## Record logging prototype
+
+`LoggerKernel[F]` provides the new logging API, with inline severity helpers on Scala 3 and
+ordinary lazy helpers on Scala 2. Applications can alias it as `type Logger[F[_]] = LoggerKernel[F]`.
+`RecordLogger[F]` extends both the kernel and the existing `Logger[F]` for compatibility.
+`Slf4j.factory[F]` returns record loggers; its `.legacy` factory supplies self-aware structured loggers.
+
 ## Using log4cats in tests
 
 See [here](testing/README.md) for details

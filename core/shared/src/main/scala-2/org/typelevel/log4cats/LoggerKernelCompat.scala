@@ -20,10 +20,9 @@ package org.typelevel.log4cats
 private[log4cats] trait LoggerKernelCompat[F[_]] {
   self: LoggerKernel[F] =>
 
-  final def trace(message: => String): F[Unit] =
+  def trace(message: => String): F[Unit] =
     log(Level.Trace, LogOptions(), writer => writer.body(message))
-
-  final def trace(message: => String, cause: Throwable): F[Unit] =
+  def trace(cause: Throwable)(message: => String): F[Unit] =
     log(
       Level.Trace,
       LogOptions(),
@@ -33,10 +32,9 @@ private[log4cats] trait LoggerKernelCompat[F[_]] {
       }
     )
 
-  final def debug(message: => String): F[Unit] =
+  def debug(message: => String): F[Unit] =
     log(Level.Debug, LogOptions(), writer => writer.body(message))
-
-  final def debug(message: => String, cause: Throwable): F[Unit] =
+  def debug(cause: Throwable)(message: => String): F[Unit] =
     log(
       Level.Debug,
       LogOptions(),
@@ -46,10 +44,9 @@ private[log4cats] trait LoggerKernelCompat[F[_]] {
       }
     )
 
-  final def info(message: => String): F[Unit] =
+  def info(message: => String): F[Unit] =
     log(Level.Info, LogOptions(), writer => writer.body(message))
-
-  final def info(message: => String, cause: Throwable): F[Unit] =
+  def info(cause: Throwable)(message: => String): F[Unit] =
     log(
       Level.Info,
       LogOptions(),
@@ -59,10 +56,9 @@ private[log4cats] trait LoggerKernelCompat[F[_]] {
       }
     )
 
-  final def warn(message: => String): F[Unit] =
+  def warn(message: => String): F[Unit] =
     log(Level.Warn, LogOptions(), writer => writer.body(message))
-
-  final def warn(message: => String, cause: Throwable): F[Unit] =
+  def warn(cause: Throwable)(message: => String): F[Unit] =
     log(
       Level.Warn,
       LogOptions(),
@@ -72,10 +68,9 @@ private[log4cats] trait LoggerKernelCompat[F[_]] {
       }
     )
 
-  final def error(message: => String): F[Unit] =
+  def error(message: => String): F[Unit] =
     log(Level.Error, LogOptions(), writer => writer.body(message))
-
-  final def error(message: => String, cause: Throwable): F[Unit] =
+  def error(cause: Throwable)(message: => String): F[Unit] =
     log(
       Level.Error,
       LogOptions(),

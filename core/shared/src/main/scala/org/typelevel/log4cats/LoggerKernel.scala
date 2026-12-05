@@ -27,7 +27,7 @@ import cats.effect.kernel.Sync
 trait LoggerKernel[F[_]] extends LoggerKernelCompat[F] {
   def log(level: Level, options: LogOptions, write: RecordWriter => Unit): F[Unit]
 
-  final def mapK[G[_]](fk: F ~> G): LoggerKernel[G] = {
+  def mapK[G[_]](fk: F ~> G): LoggerKernel[G] = {
     val underlying = this
     new LoggerKernel[G] {
       def log(level: Level, options: LogOptions, write: RecordWriter => Unit): G[Unit] =

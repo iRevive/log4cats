@@ -22,7 +22,16 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import munit.CatsEffectSuite
 import org.slf4j.{MDC, MarkerFactory}
-import org.typelevel.log4cats.{Level, LogOptions, RecordWriter}
+import org.typelevel.log4cats.{
+  Level,
+  LogOptions,
+  Logger,
+  LoggerFactoryGen,
+  LoggerName,
+  RecordLogger,
+  RecordLoggerFactory,
+  RecordWriter
+}
 import org.typelevel.log4cats.slf4j.Slf4j
 import org.typelevel.log4cats.syntax.kernel._
 
@@ -107,4 +116,52 @@ final class Slf4jKernelSuite extends CatsEffectSuite {
         }
     }
   }
+
+  test("record factory reuses LoggerFactoryGen and returns combined products") {
+    recording.use { case (context, appender) =>
+      implicit val factory: RecordLoggerFactory[IO] = Slf4j.factory[IO](context)
+      implicit val name: LoggerName = LoggerName("implicit")
+      val generic: LoggerFactoryGen[IO] = factory
+      val pure: RecordLogger[IO] = factory.getLogger
+      val byClass: RecordLogger[IO] = factory.getLoggerFromClass(classOf[Slf4jKernelSuite])
+      val summoned: RecordLogger[IO] = RecordLoggerFactory.getLogger[IO]
+      val legacy: Logger[IO] = pure
+      for {
+        created <- factory.create
+        fromClass <- factory.fromClass(classOf[Slf4jKernelSuite])
+        fromName <- factory.fromName("effectful")
+        _ <- legacy.info("legacy")
+        _ <- byClass.info("class")
+        _ <- summoned.info("summoned")
+        _ <- created.info("created")
+        _ <- fromClass.info("fromClass")
+        _ <- fromName.log(Level.Info, LogOptions(), _.body("record"))
+        _ <- generic.getLoggerFromName("generic").info("generic")
+      } yield {
+        assertEquals(appender.list.size(), 7)
+        assertEquals(appender.list.get(0).getMessage, "legacy")
+        assertEquals(appender.list.get(5).getMessage, "record")
+      }
+    }
+  }
+
+  test("reverse record factory preserves rendering and direct Logger use") {
+    recording.use { case (context, appender) =>
+      val legacy = Slf4j.factory[IO](context).legacy
+      val factory = RecordLoggerFactory.fromLoggerFactory(legacy) { (body, name) =>
+        name.fold(body)(n => s"$n: $body")
+      }
+      for {
+        logger <- factory.fromName("reverse")
+        _ <- logger.log(Level.Info, LogOptions(eventName = Some("checkout")), _.body("record"))
+        old: Logger[IO] = factory.getLoggerFromName("reverse")
+        _ <- old.info("message")
+      } yield {
+        assertEquals(appender.list.size(), 2)
+        assertEquals(appender.list.get(0).getMessage, "checkout: record")
+        assertEquals(appender.list.get(1).getMessage, "message")
+      }
+    }
+  }
+
 }

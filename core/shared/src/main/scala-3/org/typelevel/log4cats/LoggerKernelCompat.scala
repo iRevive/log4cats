@@ -22,7 +22,7 @@ private[log4cats] trait LoggerKernelCompat[F[_]] {
   inline final def trace(inline message: String): F[Unit] =
     log(Level.Trace, LogOptions(), writer => writer.body(message))
 
-  inline final def trace(inline message: String, cause: Throwable): F[Unit] =
+  inline final def trace(cause: Throwable)(inline message: String): F[Unit] =
     log(
       Level.Trace,
       LogOptions(),
@@ -35,7 +35,7 @@ private[log4cats] trait LoggerKernelCompat[F[_]] {
   inline final def debug(inline message: String): F[Unit] =
     log(Level.Debug, LogOptions(), writer => writer.body(message))
 
-  inline final def debug(inline message: String, cause: Throwable): F[Unit] =
+  inline final def debug(cause: Throwable)(inline message: String): F[Unit] =
     log(
       Level.Debug,
       LogOptions(),
@@ -48,7 +48,7 @@ private[log4cats] trait LoggerKernelCompat[F[_]] {
   inline final def info(inline message: String): F[Unit] =
     log(Level.Info, LogOptions(), writer => writer.body(message))
 
-  inline final def info(inline message: String, cause: Throwable): F[Unit] =
+  inline final def info(cause: Throwable)(inline message: String): F[Unit] =
     log(
       Level.Info,
       LogOptions(),
@@ -61,7 +61,7 @@ private[log4cats] trait LoggerKernelCompat[F[_]] {
   inline final def warn(inline message: String): F[Unit] =
     log(Level.Warn, LogOptions(), writer => writer.body(message))
 
-  inline final def warn(inline message: String, cause: Throwable): F[Unit] =
+  inline final def warn(cause: Throwable)(inline message: String): F[Unit] =
     log(
       Level.Warn,
       LogOptions(),
@@ -74,7 +74,7 @@ private[log4cats] trait LoggerKernelCompat[F[_]] {
   inline final def error(inline message: String): F[Unit] =
     log(Level.Error, LogOptions(), writer => writer.body(message))
 
-  inline final def error(inline message: String, cause: Throwable): F[Unit] =
+  inline final def error(cause: Throwable)(inline message: String): F[Unit] =
     log(
       Level.Error,
       LogOptions(),

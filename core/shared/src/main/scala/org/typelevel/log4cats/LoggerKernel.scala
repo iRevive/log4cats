@@ -24,7 +24,7 @@ import cats.effect.kernel.Sync
  * for disabled calls, and invoke it once per accepted execution. The writer is valid only during
  * its callback. Severity helpers defer message evaluation and capture causes strictly.
  */
-trait LoggerKernel[F[_]] extends LoggerKernelMacro[F] {
+trait LoggerKernel[F[_]] extends LoggerKernelCompat[F] {
   def log(level: Level, options: LogOptions, write: RecordWriter => Unit): F[Unit]
 
   final def mapK[G[_]](fk: F ~> G): LoggerKernel[G] = {

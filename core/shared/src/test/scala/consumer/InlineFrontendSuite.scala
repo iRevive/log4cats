@@ -32,7 +32,7 @@ final class InlineFrontendSuite extends CatsEffectSuite {
     def mdc(name: String, value: String): Unit = context += (name -> value)
   }
 
-  test("severity helpers expand externally and preserve lazy messages and strict causes") {
+  test("severity helpers work externally and preserve lazy messages and strict causes") {
     type String = Int
     type Throwable = Int
     val shadowed: (String, Throwable) = (1, 2)

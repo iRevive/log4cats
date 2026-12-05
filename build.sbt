@@ -28,9 +28,15 @@ ThisBuild / tlVersionIntroduced := Map("3" -> "2.1.1")
 
 val catsV = "2.13.0"
 val catsEffectV = "3.7.1"
-val slf4jV = "1.7.36"
+val slf4jV = "2.0.20"
 val munitCatsEffectV = "2.2.1"
-val logbackClassicV = "1.2.13"
+val logbackClassicV = "1.6.8"
+// Logback is test-only. Retain the Java 8 compatibility job with its last compatible test provider.
+// scala-steward:off
+val java8LogbackClassicV = "1.3.16"
+// scala-steward:on
+val testLogbackClassicV =
+  if (sys.props("java.specification.version") == "1.8") java8LogbackClassicV else logbackClassicV
 
 Global / onChangedBuildSource := ReloadOnSourceChanges
 
@@ -47,7 +53,8 @@ lazy val core = crossProject(JSPlatform, JVMPlatform, NativePlatform)
     name := "log4cats-core",
     libraryDependencies ++= Seq(
       "org.typelevel" %%% "cats-core"       % catsV,
-      "org.typelevel" %%% "cats-effect-std" % catsEffectV
+      "org.typelevel" %%% "cats-effect-std" % catsEffectV,
+      "org.typelevel" %%% "vault"           % "3.7.0"
     ),
     libraryDependencies ++= {
       if (tlIsScala3.value) Seq.empty
@@ -63,7 +70,7 @@ lazy val testing = crossProject(JSPlatform, JVMPlatform, NativePlatform)
     name := "log4cats-testing",
     libraryDependencies ++= Seq(
       "org.typelevel" %%% "cats-effect" % catsEffectV,
-      "ch.qos.logback"                  % "logback-classic" % logbackClassicV % Test
+      "ch.qos.logback"                  % "logback-classic" % testLogbackClassicV % Test
     )
   )
   .nativeSettings(commonNativeSettings)
@@ -93,7 +100,7 @@ lazy val slf4j = project
     libraryDependencies ++= Seq(
       "org.slf4j"                       % "slf4j-api"       % slf4jV,
       "org.typelevel" %%% "cats-effect" % catsEffectV,
-      "ch.qos.logback"                  % "logback-classic" % logbackClassicV % Test
+      "ch.qos.logback"                  % "logback-classic" % testLogbackClassicV % Test
     ),
     libraryDependencies ++= {
       if (tlIsScala3.value) Seq.empty

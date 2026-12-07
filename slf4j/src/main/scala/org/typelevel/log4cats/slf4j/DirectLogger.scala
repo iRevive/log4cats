@@ -19,11 +19,11 @@ package org.typelevel.log4cats.slf4j
 import cats.effect.Sync
 import org.slf4j.{Logger, MDC, Marker}
 import org.slf4j.event.{Level => JLevel}
-import org.typelevel.log4cats.{Level, LogOptions, RecordLogger, RecordWriter}
+import org.typelevel.log4cats.{Level, LogOptions, LoggerKernel, RecordWriter}
 import org.typelevel.log4cats.internal.AccumulatingRecordWriter
 
 private[slf4j] final class DirectLogger[F[_]](native: Logger)(implicit F: Sync[F])
-    extends RecordLogger[F] {
+    extends LoggerKernel[F] {
   def log(level: Level, options: LogOptions, write: RecordWriter => Unit): F[Unit] =
     F.delay {
       val marker = Slf4j.markerFrom(options.attachments)

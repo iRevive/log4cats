@@ -22,7 +22,7 @@ import cats.~>
 import munit.CatsEffectSuite
 import org.typelevel.log4cats._
 
-final class RecordLoggerSuite extends CatsEffectSuite {
+final class KernelCompatibilitySuite extends CatsEffectSuite {
   private final class Writer extends RecordWriter {
     var bodies = Vector.empty[String]
     var causes = Vector.empty[Throwable]
@@ -46,11 +46,11 @@ final class RecordLoggerSuite extends CatsEffectSuite {
       logger.error(cause)(message)
     )
 
-  test("combined SAM implements every runtime method through Logger") {
+  test("kernel SAM implements every runtime method through Logger") {
     val writer = new Writer
     var levels = Vector.empty[Level]
     var messages = 0
-    val logger: RecordLogger[IO] = (level: Level, _: LogOptions, write: RecordWriter => Unit) =>
+    val logger: LoggerKernel[IO] = (level: Level, _: LogOptions, write: RecordWriter => Unit) =>
       IO {
         levels :+= level
         write(writer)
@@ -88,7 +88,7 @@ final class RecordLoggerSuite extends CatsEffectSuite {
     var causes = 0
     var messages = 0
     val failure = new RuntimeException("cause")
-    def receiver: RecordLogger[IO] = {
+    def receiver: LoggerKernel[IO] = {
       receivers += 1
       (_: Level, _: LogOptions, write: RecordWriter => Unit) => IO(write(writer))
     }
@@ -101,10 +101,10 @@ final class RecordLoggerSuite extends CatsEffectSuite {
     }
   }
 
-  test("disabled combined logger skips both frontends and modified messages") {
+  test("disabled kernel skips both frontends and modified messages") {
     var messages = 0
     var modifications = 0
-    val logger: RecordLogger[IO] = (_: Level, _: LogOptions, _: RecordWriter => Unit) => IO.unit
+    val logger: LoggerKernel[IO] = (_: Level, _: LogOptions, _: RecordWriter => Unit) => IO.unit
     val legacy: Logger[IO] = logger
     val kernel: LoggerKernel[IO] = logger
     val modified: Logger[IO] = logger.withModifiedString { value =>
@@ -121,7 +121,7 @@ final class RecordLoggerSuite extends CatsEffectSuite {
     }
   }
 
-  test("mapK preserves the subtype, options and callback for both frontends") {
+  test("mapK preserves the kernel, options and callback for both frontends") {
     val writer = new Writer
     val options = LogOptions(eventName = Some("checkout.completed"))
     val callback: RecordWriter => Unit = w => {
@@ -131,13 +131,13 @@ final class RecordLoggerSuite extends CatsEffectSuite {
     var seenOptions: Option[LogOptions] = None
     var seenCallback: Option[RecordWriter => Unit] = None
     var mappings = 0
-    val logger: RecordLogger[IO] =
+    val logger: LoggerKernel[IO] =
       (_: Level, received: LogOptions, write: RecordWriter => Unit) => {
         seenOptions = Some(received)
         seenCallback = Some(write)
         IO(write(writer))
       }
-    val mapped: RecordLogger[IO] = logger.mapK(new (IO ~> IO) {
+    val mapped: LoggerKernel[IO] = logger.mapK(new (IO ~> IO) {
       def apply[A](fa: IO[A]): IO[A] = { mappings += 1; fa }
     })
     val run = mapped.log(Level.Info, options, callback)
@@ -154,13 +154,12 @@ final class RecordLoggerSuite extends CatsEffectSuite {
     }
   }
 
-  test("fromKernel forwards records and supplies direct legacy subtyping") {
+  test("kernel supplies direct legacy subtyping") {
     val writer = new Writer
     val kernel: LoggerKernel[IO] =
       (_: Level, _: LogOptions, write: RecordWriter => Unit) => IO(write(writer))
-    val combined = RecordLogger.fromKernel(kernel)
-    val legacy: Logger[IO] = combined
-    (combined.log(Level.Info, LogOptions(), _.body("record")) *> legacy.info("legacy")).map { _ =>
+    val legacy: Logger[IO] = kernel
+    (kernel.log(Level.Info, LogOptions(), _.body("record")) *> legacy.info("legacy")).map { _ =>
       assertEquals(writer.bodies, Vector("record", "legacy"))
     }
   }

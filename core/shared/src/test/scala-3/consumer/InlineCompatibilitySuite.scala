@@ -22,7 +22,7 @@ import org.typelevel.log4cats._
 
 final class InlineCompatibilitySuite extends CatsEffectSuite {
   test(
-    "kernel aliases inline the primitive frontend while compatibility types use runtime methods"
+    "kernel calls and aliases inline the message while Logger uses runtime methods"
   ) {
     type AppLogger[F[_]] = LoggerKernel[F]
     var bodies = Vector.empty[String]
@@ -31,16 +31,16 @@ final class InlineCompatibilitySuite extends CatsEffectSuite {
       def cause(error: Throwable): Unit = ()
       def mdc(name: String, value: String): Unit = ()
     }
-    val record: RecordLogger[IO] = new RecordLogger[IO] {
+    val direct: LoggerKernel[IO] = new LoggerKernel[IO] {
       def log(level: Level, options: LogOptions, write: RecordWriter => Unit): IO[Unit] =
         IO(write(writer))
       override def info(message: => String): IO[Unit] =
         IO(writer.body("compat: " + message))
     }
-    val kernel: AppLogger[IO] = record
-    val legacy: Logger[IO] = record
-    (record.info("record") *> kernel.info("kernel") *> legacy.info("legacy")).map { _ =>
-      assertEquals(bodies, Vector("compat: record", "kernel", "compat: legacy"))
+    val kernel: AppLogger[IO] = direct
+    val legacy: Logger[IO] = direct
+    (direct.info("direct") *> kernel.info("kernel") *> legacy.info("legacy")).map { _ =>
+      assertEquals(bodies, Vector("direct", "kernel", "compat: legacy"))
     }
   }
 }

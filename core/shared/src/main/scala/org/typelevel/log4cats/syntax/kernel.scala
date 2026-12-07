@@ -18,26 +18,14 @@ package org.typelevel.log4cats.syntax
 
 import cats.effect.kernel.Sync
 import org.typelevel.log4cats.{
-  Logger,
   LoggerFactory,
   LoggerKernel,
   LoggerKernelFactory,
   SelfAwareStructuredLogger
 }
-import org.typelevel.log4cats.internal.LoggerKernelBridge
 
-/** Opt-in adapters from the kernel to the existing logging API. */
+/** Opt-in adapters from the existing logging API to the kernel. */
 object kernel {
-  implicit final class LoggerKernelOps[F[_]](private val underlying: LoggerKernel[F])
-      extends AnyVal {
-
-    /**
-     * A message-logging view for existing APIs requiring `Logger[F]`. For structured context and
-     * enablement queries, use a backend's legacy factory view.
-     */
-    def toLogger: Logger[F] = LoggerKernelBridge.toLogger(underlying)
-  }
-
   implicit final class StructuredLoggerOps[F[_]](
       private val underlying: SelfAwareStructuredLogger[F]
   ) extends AnyVal {

@@ -20,71 +20,12 @@ import cats.effect.kernel.Sync
 import org.typelevel.log4cats.{
   Level,
   LogOptions,
-  Logger,
   LoggerKernel,
   RecordWriter,
   SelfAwareStructuredLogger
 }
 
 private[log4cats] object LoggerKernelBridge {
-  def toLogger[F[_]](kernel: LoggerKernel[F]): Logger[F] = new Logger[F] {
-    def trace(message: => String): F[Unit] =
-      kernel.log(Level.Trace, LogOptions(), writer => writer.body(message))
-    def trace(t: Throwable)(message: => String): F[Unit] =
-      kernel.log(
-        Level.Trace,
-        LogOptions(),
-        writer => {
-          writer.body(message)
-          if (t != null) writer.cause(t)
-        }
-      )
-    def debug(message: => String): F[Unit] =
-      kernel.log(Level.Debug, LogOptions(), writer => writer.body(message))
-    def debug(t: Throwable)(message: => String): F[Unit] =
-      kernel.log(
-        Level.Debug,
-        LogOptions(),
-        writer => {
-          writer.body(message)
-          if (t != null) writer.cause(t)
-        }
-      )
-    def info(message: => String): F[Unit] =
-      kernel.log(Level.Info, LogOptions(), writer => writer.body(message))
-    def info(t: Throwable)(message: => String): F[Unit] =
-      kernel.log(
-        Level.Info,
-        LogOptions(),
-        writer => {
-          writer.body(message)
-          if (t != null) writer.cause(t)
-        }
-      )
-    def warn(message: => String): F[Unit] =
-      kernel.log(Level.Warn, LogOptions(), writer => writer.body(message))
-    def warn(t: Throwable)(message: => String): F[Unit] =
-      kernel.log(
-        Level.Warn,
-        LogOptions(),
-        writer => {
-          writer.body(message)
-          if (t != null) writer.cause(t)
-        }
-      )
-    def error(message: => String): F[Unit] =
-      kernel.log(Level.Error, LogOptions(), writer => writer.body(message))
-    def error(t: Throwable)(message: => String): F[Unit] =
-      kernel.log(
-        Level.Error,
-        LogOptions(),
-        writer => {
-          writer.body(message)
-          if (t != null) writer.cause(t)
-        }
-      )
-  }
-
   def fromLogger[F[_]](
       logger: SelfAwareStructuredLogger[F],
       render: (String, Option[String]) => String

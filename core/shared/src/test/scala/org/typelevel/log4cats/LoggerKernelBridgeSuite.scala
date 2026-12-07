@@ -36,7 +36,7 @@ final class LoggerKernelBridgeSuite extends CatsEffectSuite {
         }
         seen :+= ((level, record.body, record.cause, record.mdc))
       }
-    val old: Logger[IO] = kernel.toLogger
+    val old: Logger[IO] = kernel
     def message: String = { messages += 1; "message" }
     val calls = List(
       old.trace(message),
@@ -62,7 +62,8 @@ final class LoggerKernelBridgeSuite extends CatsEffectSuite {
     var messages = 0
     val kernel: LoggerKernel[IO] = (_: Level, _: LogOptions, _: RecordWriter => Unit) => IO.unit
     val fromOld = NoOpLogger[IO].toKernel((body, name) => name.fold(body)(n => s"$n: $body"))
-    val oldCall = kernel.toLogger.info { messages += 1; "message" }
+    val old: Logger[IO] = kernel
+    val oldCall = old.info { messages += 1; "message" }
     val newCall = fromOld.info { messages += 1; "message" }
     (oldCall *> newCall *> oldCall *> newCall).map(_ => assertEquals(messages, 0))
   }

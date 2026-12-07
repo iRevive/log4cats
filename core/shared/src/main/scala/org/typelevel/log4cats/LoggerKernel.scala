@@ -22,12 +22,15 @@ import cats.effect.kernel.Sync
 /**
  * A single-operation logging capability. Effectful backends defer `write` until execution, skip it
  * for disabled calls, and invoke it once per accepted execution. The writer is valid only during
- * its callback. Severity helpers defer message evaluation and capture causes strictly.
+ * its callback. Severity helpers defer message evaluation and capture causes strictly. Scala 3
+ * kernel calls inline the message into the writer callback; calls through `Logger` use ordinary
+ * lazy methods. `mapK` preserves the kernel. The inherited `withModifiedString` returns a
+ * message-only `Logger` view.
  */
-trait LoggerKernel[F[_]] extends LoggerKernelCompat[F] {
+trait LoggerKernel[F[_]] extends Logger[F] with LoggerKernelCompat[F] {
   def log(level: Level, options: LogOptions, write: RecordWriter => Unit): F[Unit]
 
-  def mapK[G[_]](fk: F ~> G): LoggerKernel[G] = {
+  override def mapK[G[_]](fk: F ~> G): LoggerKernel[G] = {
     val underlying = this
     new LoggerKernel[G] {
       def log(level: Level, options: LogOptions, write: RecordWriter => Unit): G[Unit] =

@@ -27,9 +27,9 @@ import org.typelevel.log4cats.{
   LogOptions,
   Logger,
   LoggerFactoryGen,
+  LoggerKernel,
+  LoggerKernelFactory,
   LoggerName,
-  RecordLogger,
-  RecordLoggerFactory,
   RecordWriter
 }
 import org.typelevel.log4cats.slf4j.Slf4j
@@ -117,14 +117,14 @@ final class Slf4jKernelSuite extends CatsEffectSuite {
     }
   }
 
-  test("record factory reuses LoggerFactoryGen and returns combined products") {
+  test("kernel factory reuses LoggerFactoryGen and returns kernels") {
     recording.use { case (context, appender) =>
-      implicit val factory: RecordLoggerFactory[IO] = Slf4j.factory[IO](context)
+      implicit val factory: LoggerKernelFactory[IO] = Slf4j.factory[IO](context)
       implicit val name: LoggerName = LoggerName("implicit")
       val generic: LoggerFactoryGen[IO] = factory
-      val pure: RecordLogger[IO] = factory.getLogger
-      val byClass: RecordLogger[IO] = factory.getLoggerFromClass(classOf[Slf4jKernelSuite])
-      val summoned: RecordLogger[IO] = RecordLoggerFactory.getLogger[IO]
+      val pure: LoggerKernel[IO] = factory.getLogger
+      val byClass: LoggerKernel[IO] = factory.getLoggerFromClass(classOf[Slf4jKernelSuite])
+      val summoned: LoggerKernel[IO] = LoggerKernelFactory.getLogger[IO]
       val legacy: Logger[IO] = pure
       for {
         created <- factory.create
@@ -145,10 +145,10 @@ final class Slf4jKernelSuite extends CatsEffectSuite {
     }
   }
 
-  test("reverse record factory preserves rendering and direct Logger use") {
+  test("reverse kernel factory preserves rendering and direct Logger use") {
     recording.use { case (context, appender) =>
       val legacy = Slf4j.factory[IO](context).legacy
-      val factory = RecordLoggerFactory.fromLoggerFactory(legacy) { (body, name) =>
+      val factory = LoggerKernelFactory.fromLoggerFactory(legacy) { (body, name) =>
         name.fold(body)(n => s"$n: $body")
       }
       for {

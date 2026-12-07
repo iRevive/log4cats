@@ -14,19 +14,14 @@
  * limitations under the License.
  */
 
-package org.typelevel.log4cats
+package org.typelevel.log4cats.internal
 
-import cats.~>
-import cats.effect.kernel.Sync
+import org.typelevel.log4cats.{Level, LogOptions, Logger, LoggerKernel}
 
-/**
- * A compatibility logger implementing both `Logger` and `LoggerKernel`. New application code can
- * depend directly on `LoggerKernel` (optionally under a project-local type alias). `mapK` preserves
- * this combined capability. The inherited `withModifiedString` returns a message-only `Logger` view
- * and transforms its lazy messages; it defines no record-wide policy. Structured calls and
- * enablement queries require additional backend capabilities.
- */
-trait RecordLogger[F[_]] extends Logger[F] with LoggerKernel[F] {
+/** Runtime implementations for calls through the released Logger interface. */
+private[log4cats] trait LoggerKernelLegacy[F[_]] extends Logger[F] {
+  self: LoggerKernel[F] =>
+
   override def trace(message: => String): F[Unit] =
     log(Level.Trace, LogOptions(), writer => writer.body(message))
   override def trace(t: Throwable)(message: => String): F[Unit] =
@@ -86,27 +81,4 @@ trait RecordLogger[F[_]] extends Logger[F] with LoggerKernel[F] {
         if (t != null) writer.cause(t)
       }
     )
-
-  override def mapK[G[_]](fk: F ~> G): RecordLogger[G] = {
-    val underlying = this
-    new RecordLogger[G] {
-      def log(level: Level, options: LogOptions, write: RecordWriter => Unit): G[Unit] =
-        fk(underlying.log(level, options, write))
-    }
-  }
-}
-
-object RecordLogger {
-  def apply[F[_]](implicit logger: RecordLogger[F]): RecordLogger[F] = logger
-
-  /** Adapt a primitive implementation without adding requirements to its single operation. */
-  def fromKernel[F[_]](kernel: LoggerKernel[F]): RecordLogger[F] = new RecordLogger[F] {
-    def log(level: Level, options: LogOptions, write: RecordWriter => Unit): F[Unit] =
-      kernel.log(level, options, write)
-  }
-
-  /** Use the same explicit rendering policy as the reverse kernel adapter. */
-  def fromLogger[F[_]: Sync](logger: SelfAwareStructuredLogger[F])(
-      render: (String, Option[String]) => String
-  ): RecordLogger[F] = fromKernel(LoggerKernel.fromLogger(logger)(render))
 }

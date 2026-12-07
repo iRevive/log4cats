@@ -19,7 +19,7 @@ package org.typelevel.log4cats.slf4j
 import cats.effect.{Sync, SyncIO}
 import org.slf4j.{ILoggerFactory, LoggerFactory => JLoggerFactory, Marker}
 import org.typelevel.vault.{Key, Vault}
-import org.typelevel.log4cats.{LoggerFactory, RecordLogger, RecordLoggerFactory}
+import org.typelevel.log4cats.{LoggerFactory, LoggerKernel, LoggerKernelFactory}
 
 /** Direct SLF4J record logging with an additional self-aware structured factory view. */
 object Slf4j {
@@ -31,7 +31,7 @@ object Slf4j {
   private[slf4j] def markerFrom(attachments: Vault): Option[Marker] =
     attachments.lookup(markerKey)
 
-  trait Factory[F[_]] extends RecordLoggerFactory[F] {
+  trait Factory[F[_]] extends LoggerKernelFactory[F] {
     def legacy: LoggerFactory[F]
   }
 
@@ -42,8 +42,8 @@ object Slf4j {
       private def bind(name: String): DirectLogger[F] =
         new DirectLogger[F](native.getLogger(name))
 
-      def getLoggerFromName(name: String): RecordLogger[F] = bind(name)
-      def fromName(name: String): F[RecordLogger[F]] = F.delay(getLoggerFromName(name))
+      def getLoggerFromName(name: String): LoggerKernel[F] = bind(name)
+      def fromName(name: String): F[LoggerKernel[F]] = F.delay(getLoggerFromName(name))
 
       val legacy: LoggerFactory[F] =
         new LoggerFactory[F] {

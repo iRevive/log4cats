@@ -17,66 +17,6 @@
 package org.typelevel.log4cats
 
 /** Scala 2 uses ordinary lazy helpers; Scala 3 provides inline message expansion. */
-private[log4cats] trait LoggerKernelCompat[F[_]] {
+private[log4cats] trait LoggerKernelCompat[F[_]] extends internal.LoggerKernelLegacy[F] {
   self: LoggerKernel[F] =>
-
-  def trace(message: => String): F[Unit] =
-    log(Level.Trace, LogOptions(), writer => writer.body(message))
-  def trace(cause: Throwable)(message: => String): F[Unit] =
-    log(
-      Level.Trace,
-      LogOptions(),
-      writer => {
-        writer.body(message)
-        writer.cause(cause)
-      }
-    )
-
-  def debug(message: => String): F[Unit] =
-    log(Level.Debug, LogOptions(), writer => writer.body(message))
-  def debug(cause: Throwable)(message: => String): F[Unit] =
-    log(
-      Level.Debug,
-      LogOptions(),
-      writer => {
-        writer.body(message)
-        writer.cause(cause)
-      }
-    )
-
-  def info(message: => String): F[Unit] =
-    log(Level.Info, LogOptions(), writer => writer.body(message))
-  def info(cause: Throwable)(message: => String): F[Unit] =
-    log(
-      Level.Info,
-      LogOptions(),
-      writer => {
-        writer.body(message)
-        writer.cause(cause)
-      }
-    )
-
-  def warn(message: => String): F[Unit] =
-    log(Level.Warn, LogOptions(), writer => writer.body(message))
-  def warn(cause: Throwable)(message: => String): F[Unit] =
-    log(
-      Level.Warn,
-      LogOptions(),
-      writer => {
-        writer.body(message)
-        writer.cause(cause)
-      }
-    )
-
-  def error(message: => String): F[Unit] =
-    log(Level.Error, LogOptions(), writer => writer.body(message))
-  def error(cause: Throwable)(message: => String): F[Unit] =
-    log(
-      Level.Error,
-      LogOptions(),
-      writer => {
-        writer.body(message)
-        writer.cause(cause)
-      }
-    )
 }

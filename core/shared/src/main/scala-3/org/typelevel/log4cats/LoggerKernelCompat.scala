@@ -16,8 +16,11 @@
 
 package org.typelevel.log4cats
 
-private[log4cats] trait LoggerKernelCompat[F[_]] {
+private[log4cats] trait LoggerKernelCompat[F[_]] extends internal.LoggerKernelLegacy[F] {
   self: LoggerKernel[F] =>
+
+  // Keep the inline overloads more specific than the inherited runtime methods so kernel-typed
+  // calls expand the message directly inside the writer callback.
 
   inline final def trace(inline message: String): F[Unit] =
     log(Level.Trace, LogOptions(), writer => writer.body(message))

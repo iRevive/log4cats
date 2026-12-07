@@ -1,0 +1,74 @@
+/*
+ * Copyright 2018 Typelevel
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.typelevel.log4cats.internal
+
+import cats.effect.kernel.Sync
+import org.typelevel.log4cats.{
+  Level,
+  LogOptions,
+  LoggerKernel,
+  RecordWriter,
+  SelfAwareStructuredLogger
+}
+
+private[log4cats] object LoggerKernelBridge {
+  def fromLogger[F[_]](
+      logger: SelfAwareStructuredLogger[F],
+      render: (String, Option[String]) => String
+  )(implicit F: Sync[F]): LoggerKernel[F] =
+    new LoggerKernel[F] {
+      def log(level: Level, options: LogOptions, write: RecordWriter => Unit): F[Unit] =
+        F.flatMap(F.defer(enabled(level))) { accept =>
+          if (!accept) F.unit
+          else
+            F.flatMap(F.delay(AccumulatingRecordWriter.capture(write)))(
+              dispatch(level, options.eventName, _)
+            )
+        }
+
+      private def enabled(level: Level): F[Boolean] = level match {
+        case Level.Trace => logger.isTraceEnabled
+        case Level.Debug => logger.isDebugEnabled
+        case Level.Info => logger.isInfoEnabled
+        case Level.Warn => logger.isWarnEnabled
+        case Level.Error => logger.isErrorEnabled
+      }
+
+      private def dispatch(level: Level, eventName: Option[String], record: RecordData): F[Unit] = {
+        val mdc = record.mdc
+        lazy val message = render(record.body, eventName)
+        level match {
+          case Level.Trace =>
+            record.cause.fold(logger.trace(mdc)(message))(cause =>
+              logger.trace(mdc, cause)(message)
+            )
+          case Level.Debug =>
+            record.cause.fold(logger.debug(mdc)(message))(cause =>
+              logger.debug(mdc, cause)(message)
+            )
+          case Level.Info =>
+            record.cause.fold(logger.info(mdc)(message))(cause => logger.info(mdc, cause)(message))
+          case Level.Warn =>
+            record.cause.fold(logger.warn(mdc)(message))(cause => logger.warn(mdc, cause)(message))
+          case Level.Error =>
+            record.cause.fold(logger.error(mdc)(message))(cause =>
+              logger.error(mdc, cause)(message)
+            )
+        }
+      }
+    }
+}

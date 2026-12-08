@@ -17,6 +17,7 @@
 package org.typelevel.log4cats
 
 import org.typelevel.log4cats.encoding.Encoder
+import org.typelevel.log4cats.internal.AccumulatingRecordWriter
 
 /**
  * A backend-owned record builder, valid only while the logging callback runs.
@@ -36,4 +37,17 @@ trait RecordWriter {
   def mdc(value: Mdc): Unit
 
   def cause(error: Throwable): Unit
+}
+
+object RecordWriter {
+
+  /**
+   * Collect the callback synchronously once without encoding. Last writes win within each channel.
+   * Missing values are empty, with no cause. The writer is sealed after success or failure, and
+   * callback errors propagate unchanged.
+   *
+   * Suspend capture in the logging effect after enablement. Values are retained by reference;
+   * ambient context and metadata are handled separately.
+   */
+  def capture(write: RecordWriter => Unit): Record = AccumulatingRecordWriter.capture(write)
 }

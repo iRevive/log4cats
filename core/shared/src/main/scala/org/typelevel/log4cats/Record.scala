@@ -14,13 +14,15 @@
  * limitations under the License.
  */
 
-package org.typelevel.log4cats.internal
+package org.typelevel.log4cats
 
-import org.typelevel.log4cats.{Body, Fields, Mdc}
-
-private[log4cats] final case class RecordData(
-    body: Body,
-    fields: Fields,
-    cause: Option[Throwable],
-    mdc: Mdc
+/**
+ * Unencoded payload from RecordWriter.capture. Domain values and the cause are retained by
+ * reference; ambient context and metadata are not included.
+ */
+final class Record private[log4cats] (
+    val body: Body,
+    val fields: Fields,
+    val mdc: Mdc,
+    val cause: Option[Throwable]
 )

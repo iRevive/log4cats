@@ -96,10 +96,10 @@ private[log4cats] object LoggerKernelBridge {
       case Level.Debug => logger.isDebugEnabled
       case Level.Info => logger.isInfoEnabled
       case Level.Warn => logger.isWarnEnabled
-      case Level.Error | Level.Fatal => logger.isErrorEnabled
+      case Level.Error => logger.isErrorEnabled
     }
 
-    private def dispatch(level: Level, record: RecordData, name: Option[String]): F[Unit] = {
+    private def dispatch(level: Level, record: Record, name: Option[String]): F[Unit] = {
       lazy val message: String = render(record.body, record.fields, name)
       level match {
         case Level.Trace =>
@@ -118,7 +118,7 @@ private[log4cats] object LoggerKernelBridge {
           record.cause.fold(
             logger.warn(record.mdc.values)(message)
           )(cause => logger.warn(record.mdc.values, cause)(message))
-        case Level.Error | Level.Fatal =>
+        case Level.Error =>
           record.cause.fold(
             logger.error(record.mdc.values)(message)
           )(cause => logger.error(record.mdc.values, cause)(message))

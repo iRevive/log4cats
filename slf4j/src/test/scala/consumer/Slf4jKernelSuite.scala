@@ -138,7 +138,7 @@ final class Slf4jKernelSuite extends CatsEffectSuite {
             .withField("event.name", "shadowed")
             .withCause(cause)
         }
-        _ <- logger.fatal("fatal")
+        _ <- logger.error("error")
       } yield {
         val event = appender.list.get(0)
         assertEquals(event.getFormattedMessage, "literal {}")

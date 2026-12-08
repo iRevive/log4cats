@@ -227,7 +227,7 @@ For request-local context, construct a `ContextSource` from the effect that read
 fiber on every execution, including disabled calls. Later sources and then call-specific values win
 collisions.
 MDC and structured fields are independent channels, so the same name can appear in both. Named events
-reserve the structured `event.name` field. `Fatal` maps to SLF4J `ERROR`.
+reserve the structured `event.name` field.
 
 Native enablement checks see ambient MDC; MDC written by a new event's callback is available at
 emission, after the early check. In the legacy view, per-call MDC also participates in the early

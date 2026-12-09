@@ -599,6 +599,7 @@ final class Slf4jKernelSuite extends CatsEffectSuite {
         logger = Slf4j
           .factory[IO](source, Slf4j.Config(native = native, enablement = Slf4j.Enablement.Native))
           .getLoggerFromName("native-check")
+          .withMdc(Mdc("request.id" -> "options"))
         before <- reads.get
         _ <- logger.debug { builds += 1; "disabled" }.replicateA_(1000)
         afterDisabled <- reads.get
@@ -721,62 +722,111 @@ final class Slf4jKernelSuite extends CatsEffectSuite {
     }
   }
 
-  List(Slf4j.Enablement.MdcAware, Slf4j.Enablement.Native).foreach { mode =>
-    test(s"options and middleware MDC drive acceptance before the payload runs: $mode") {
-      recording.use { case (native, appender) =>
-        native.getLogger("options-mdc").setLevel(NativeLevel.INFO)
-        native.addTurboFilter(new ch.qos.logback.classic.turbo.TurboFilter {
-          override def decide(
-              marker: Marker,
-              logger: ch.qos.logback.classic.Logger,
-              level: NativeLevel,
-              format: String,
-              params: Array[AnyRef],
-              error: Throwable
-          ): ch.qos.logback.core.spi.FilterReply =
-            if (MDC.get("debug") == "true") ch.qos.logback.core.spi.FilterReply.ACCEPT
-            else ch.qos.logback.core.spi.FilterReply.DENY
-        })
-        var builds = 0
-        val source =
-          ContextSource.const[IO](LogContext(mdc = Mdc("debug" -> "false", "ambient" -> "kept")))
-        val logger = Slf4j
-          .factory[IO](source, Slf4j.Config(native = native, enablement = mode))
-          .getLoggerFromName("options-mdc")
-          .withMdc(Mdc("debug" -> "false"))
-          .withMdc(Mdc("debug" -> "true"))
-        val accepted = logger.log(
-          Level.Debug,
-          LogOptions(),
-          w => {
-            builds += 1
-            w.body("accepted")
-            w.field("debug", 42)
-          }
-        )
-        val rejected = logger.log(
-          Level.Debug,
-          LogOptions(mdc = Mdc("debug" -> "false")),
-          _ => {
-            builds += 1
-            throw new AssertionError("rejected payload ran")
-          }
-        )
-        assertEquals(builds, 0)
-        for {
-          _ <- accepted *> rejected *> accepted
-        } yield {
-          assertEquals(builds, 2)
-          assertEquals(appender.list.size(), 2)
-          val event = appender.list.get(0)
-          assertEquals(event.getMDCPropertyMap.get("debug"), "true")
-          assertEquals(event.getMDCPropertyMap.get("ambient"), "kept")
-          assertEquals(event.getKeyValuePairs.get(0).key, "debug")
-          assertEquals(event.getKeyValuePairs.get(0).value, java.lang.Long.valueOf(42))
+  test("options and middleware MDC drive MDC-aware acceptance before the payload runs") {
+    recording.use { case (native, appender) =>
+      native.getLogger("options-mdc").setLevel(NativeLevel.INFO)
+      native.addTurboFilter(new ch.qos.logback.classic.turbo.TurboFilter {
+        override def decide(
+            marker: Marker,
+            logger: ch.qos.logback.classic.Logger,
+            level: NativeLevel,
+            format: String,
+            params: Array[AnyRef],
+            error: Throwable
+        ): ch.qos.logback.core.spi.FilterReply =
+          if (MDC.get("debug") == "true") ch.qos.logback.core.spi.FilterReply.ACCEPT
+          else ch.qos.logback.core.spi.FilterReply.DENY
+      })
+      var builds = 0
+      val source =
+        ContextSource.const[IO](LogContext(mdc = Mdc("debug" -> "false", "ambient" -> "kept")))
+      val logger = Slf4j
+        .factory[IO](source, Slf4j.Config(native = native))
+        .getLoggerFromName("options-mdc")
+        .withMdc(Mdc("debug" -> "false"))
+        .withMdc(Mdc("debug" -> "true"))
+      val accepted = logger.log(
+        Level.Debug,
+        LogOptions(),
+        w => {
+          builds += 1
+          w.body("accepted")
+          w.field("debug", 42)
         }
+      )
+      val rejected = logger.log(
+        Level.Debug,
+        LogOptions(mdc = Mdc("debug" -> "false")),
+        _ => {
+          builds += 1
+          throw new AssertionError("rejected payload ran")
+        }
+      )
+      assertEquals(builds, 0)
+      for {
+        _ <- accepted *> rejected *> accepted
+      } yield {
+        assertEquals(builds, 2)
+        assertEquals(appender.list.size(), 2)
+        val event = appender.list.get(0)
+        assertEquals(event.getMDCPropertyMap.get("debug"), "true")
+        assertEquals(event.getMDCPropertyMap.get("ambient"), "kept")
+        assertEquals(event.getKeyValuePairs.get(0).key, "debug")
+        assertEquals(event.getKeyValuePairs.get(0).value, java.lang.Long.valueOf(42))
       }
     }
+  }
 
+  test("Native acceptance sees thread MDC rather than options MDC") {
+    recording.use { case (native, appender) =>
+      native.addTurboFilter(new ch.qos.logback.classic.turbo.TurboFilter {
+        override def decide(
+            marker: Marker,
+            logger: ch.qos.logback.classic.Logger,
+            level: NativeLevel,
+            format: String,
+            params: Array[AnyRef],
+            error: Throwable
+        ): ch.qos.logback.core.spi.FilterReply =
+          if (MDC.get("debug") == "true") ch.qos.logback.core.spi.FilterReply.ACCEPT
+          else ch.qos.logback.core.spi.FilterReply.DENY
+      })
+      IO {
+        val previous = MDC.getCopyOfContextMap
+        try {
+          MDC.clear()
+          MDC.put("debug", "false")
+          var reads = 0
+          var builds = 0
+          val source = ContextSource[SyncIO](SyncIO {
+            reads += 1
+            LogContext(mdc = Mdc("debug" -> "false", "ambient" -> "kept"))
+          })
+          val logger = Slf4j
+            .factory[SyncIO](
+              source,
+              Slf4j.Config(native = native, enablement = Slf4j.Enablement.Native)
+            )
+            .getLoggerFromName("native-options")
+            .withMdc(Mdc("debug" -> "true"))
+          val effect = logger.debug { builds += 1; "event" }
+          effect.unsafeRunSync()
+          assertEquals(reads, 0)
+          assertEquals(builds, 0)
+          assertEquals(appender.list.size(), 0)
+          assertEquals(MDC.get("debug"), "false")
+          MDC.put("debug", "true")
+          effect.unsafeRunSync()
+          assertEquals(reads, 1)
+          assertEquals(builds, 1)
+          assertEquals(appender.list.size(), 1)
+          assertEquals(appender.list.get(0).getMDCPropertyMap.get("debug"), "true")
+          assertEquals(appender.list.get(0).getMDCPropertyMap.get("ambient"), "kept")
+          assertEquals(MDC.get("debug"), "true")
+        } finally
+          if (previous == null) MDC.clear() else MDC.setContextMap(previous)
+      }
+    }
   }
 
 }

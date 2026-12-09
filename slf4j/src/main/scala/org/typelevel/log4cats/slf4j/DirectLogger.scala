@@ -38,8 +38,7 @@ private[slf4j] final class DirectLogger[F[_]](
     val marker = Slf4j.markerFrom(options.attachments)
     val accepted = enablement match {
       case Slf4j.Enablement.Native =>
-        (if (options.mdc.isEmpty) nativeCheck(level, marker)
-         else F.delay(withMdc(options.mdc.values)(isEnabled(level, marker)))).flatMap {
+        nativeCheck(level, marker).flatMap {
           case false => F.pure(Option.empty[LogContext])
           case true => F.defer(context.current).map(data => Some(data): Option[LogContext])
         }

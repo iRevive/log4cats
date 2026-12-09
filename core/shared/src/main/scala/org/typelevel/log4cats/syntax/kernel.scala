@@ -16,14 +16,7 @@
 
 package org.typelevel.log4cats.syntax
 
-import org.typelevel.log4cats.{
-  Level,
-  LogOptions,
-  Logger,
-  LoggerKernel,
-  Mdc,
-  RecordWriter
-}
+import org.typelevel.log4cats.{Level, LogOptions, Logger, LoggerKernel, Mdc, RecordWriter}
 import org.typelevel.log4cats.internal.LoggerKernelBridge
 
 /** Opt-in adapters between the kernel and existing logging APIs. */

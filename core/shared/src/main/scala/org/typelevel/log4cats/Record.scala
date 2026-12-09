@@ -23,6 +23,5 @@ package org.typelevel.log4cats
 final class Record private[log4cats] (
     val body: Body,
     val fields: Fields,
-    val mdc: Mdc,
     val cause: Option[Throwable]
 )

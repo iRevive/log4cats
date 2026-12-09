@@ -278,15 +278,6 @@ are separate types in `org.typelevel.log4cats`, with explicit bridges:
   member of the kernel.
 * `Slf4j.factory(...).legacy` supplies the full existing `LoggerFactory[F]`, including structured
   context and real enablement queries. It preserves ambient structured fields as native SLF4J fields.
-* `LoggerKernel.fromLogger(existingLogger)(render)` and
-  `LoggerKernelFactory.fromLoggerFactory(existingFactory)(render)` reuse an existing
-  `SelfAwareStructuredLogger` or factory. `render: (Body, Fields, Option[String]) => String` explicitly
-  chooses how a structured body, typed fields and event name become a legacy message. Causes and
-  MDC remain separate. These adapters require `Sync[F]`, defer record construction, and skip the
-  writer if the old logger reports the level disabled. Their early check cannot see writer-supplied
-  MDC; use the direct SLF4J legacy view for existing calls whose MDC controls enablement. These
-  generic legacy-destination adapters ignore attachments, including SLF4J markers, because the
-  existing contract has no way to carry them. Use the direct backend for marker-aware logging.
 
 There are no implicit conversions between logger APIs, invented enablement answers, or implicit
 conversions of typed fields into MDC strings. Encoding lives in `org.typelevel.log4cats.encoding`, ambient context

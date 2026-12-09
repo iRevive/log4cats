@@ -23,12 +23,10 @@ import ch.qos.logback.classic.spi.{ILoggingEvent, ThrowableProxy}
 import ch.qos.logback.core.read.ListAppender
 import munit.CatsEffectSuite
 import org.slf4j.{ILoggerFactory, MDC, Marker}
-import org.typelevel.log4cats.{Body, Event, Field, Fields, Level, LogOptions, Mdc, RecordWriter}
+import org.typelevel.log4cats.{Event, Field, Fields, Level, LogOptions, Mdc, RecordWriter}
 import org.typelevel.log4cats.context.{ContextSource, LogContext}
 import org.typelevel.log4cats.encoding.{Encoder, ValueEncoding}
 import org.typelevel.log4cats.slf4j.Slf4j
-import org.typelevel.log4cats.syntax.kernel._
-import org.typelevel.log4cats.value.Value
 
 final class Slf4jKernelSuite extends CatsEffectSuite {
   private def recording: Resource[IO, (LoggerContext, ListAppender[ILoggingEvent])] =
@@ -379,51 +377,6 @@ final class Slf4jKernelSuite extends CatsEffectSuite {
     }
   }
 
-  test("existing factories adapt to kernels with explicit rendering, causes, MDC and replay") {
-    recording.use { case (context, appender) =>
-      var lookups = 0
-      var renders = 0
-      var builds = 0
-      val cause = new RuntimeException("legacy cause")
-      val oldFactory = new org.typelevel.log4cats.LoggerFactory[IO] {
-        def getLoggerFromName(name: String): LoggerType = {
-          lookups += 1
-          org.typelevel.log4cats.slf4j.Slf4jLogger.getLoggerFromSlf4j[IO](context.getLogger(name))
-        }
-        def fromName(name: String): IO[LoggerType] = IO.delay(getLoggerFromName(name))
-      }
-      val factory = org.typelevel.log4cats.LoggerKernelFactory.fromLoggerFactory(oldFactory) {
-        (body, fields, name) =>
-          renders += 1
-          val out = org.typelevel.log4cats.encoding.ValueEncoding.value
-          name.getOrElse("unnamed") + ": " + body.encode(out).toString + " " + fields
-            .encode(out)
-            .toString
-      }
-      val acquired = factory.fromName("existing")
-      assertEquals(lookups, 0)
-      for {
-        logger <- acquired
-        effect = logger.infoEvent("event") {
-          builds += 1
-          Event.message("legacy").withField("n", builds).withMdc("id", "42").withCause(cause)
-        }
-        _ <- IO(assertEquals(builds, 0))
-        _ <- effect *> effect
-      } yield {
-        assertEquals(lookups, 1)
-        assertEquals(builds, 2)
-        assertEquals(renders, 2)
-        assertEquals(appender.list.size(), 2)
-        val event = appender.list.get(1)
-        assert(event.getMessage.startsWith("event: Text(legacy)"))
-        assert(event.getMessage.contains("n -> Int64(2)"))
-        assertEquals(event.getMDCPropertyMap.get("id"), "42")
-        assert(event.getThrowableProxy.asInstanceOf[ThrowableProxy].getThrowable eq cause)
-      }
-    }
-  }
-
   test("writers seal, failures emit nothing, and native MDC restores after success and failures") {
     recording.use { case (context, appender) =>
       val source = ContextSource.const[SyncIO](LogContext(Mdc("logical" -> "ambient")))
@@ -767,27 +720,4 @@ final class Slf4jKernelSuite extends CatsEffectSuite {
     }
   }
 
-  test("reverse adapter syntax passes bodies, fields and event names to the renderer") {
-    recording.use { case (native, appender) =>
-      val legacy = Slf4j.factory[IO](ContextSource.empty[IO], native).legacy
-      val render = (body: Body, fields: Fields, name: Option[String]) => {
-        assertEquals(body.encode(ValueEncoding.value), Value.Text("complete"): Value)
-        assertEquals(
-          fields.encode(ValueEncoding.value),
-          Value.Obj(Map("count" -> Value.Int64(2))): Value
-        )
-        assertEquals(name, Some("checkout.completed"))
-        "rendered"
-      }
-      val factory = legacy.toKernelFactory(render)
-      val direct = legacy.getLoggerFromName("direct").toKernel(render)
-      val event = Event.body("complete").withField("count", 2)
-      for {
-        _ <- direct.infoEvent("checkout.completed")(event)
-        _ <- factory.getLoggerFromName("pure").infoEvent("checkout.completed")(event)
-        logger <- factory.fromName("effectful")
-        _ <- logger.infoEvent("checkout.completed")(event)
-      } yield assertEquals(events(appender).map(_.getMessage), Vector.fill(3)("rendered"))
-    }
-  }
 }

@@ -16,8 +16,6 @@
 
 package org.typelevel.log4cats
 
-import cats.effect.kernel.Sync
-
 trait LoggerKernelFactory[F[_]] {
   def fromName(name: String): F[LoggerKernel[F]]
 
@@ -31,15 +29,4 @@ trait LoggerKernelFactory[F[_]] {
 object LoggerKernelFactory {
   def apply[F[_]](implicit factory: LoggerKernelFactory[F]): LoggerKernelFactory[F] = factory
 
-  /** Reuse an existing factory with the explicit rendering policy of `LoggerKernel.fromLogger`. */
-  def fromLoggerFactory[F[_]: Sync](factory: LoggerFactory[F])(
-      render: (Body, Fields, Option[String]) => String
-  ): LoggerKernelFactory[F] = new LoggerKernelFactory[F] {
-    private val F = Sync[F]
-    def getLoggerFromName(name: String): LoggerKernel[F] =
-      LoggerKernel.fromLogger(factory.getLoggerFromName(name))(render)
-
-    def fromName(name: String): F[LoggerKernel[F]] =
-      F.map(F.defer(factory.fromName(name)))(logger => LoggerKernel.fromLogger(logger)(render))
-  }
 }

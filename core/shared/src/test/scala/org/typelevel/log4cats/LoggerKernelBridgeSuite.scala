@@ -21,7 +21,6 @@ import cats.syntax.all._
 import munit.CatsEffectSuite
 import org.typelevel.log4cats.encoding.ValueEncoding
 import org.typelevel.log4cats.internal.AccumulatingRecordWriter
-import org.typelevel.log4cats.noop.NoOpLogger
 import org.typelevel.log4cats.syntax.kernel._
 import org.typelevel.log4cats.value.Value
 
@@ -71,19 +70,12 @@ final class LoggerKernelBridgeSuite extends CatsEffectSuite {
     }
   }
 
-  test("disabled kernels and existing disabled loggers keep their bridged callbacks lazy") {
+  test("disabled kernels keep their bridged callbacks lazy") {
     var messages = 0
-    var renders = 0
     val kernel: LoggerKernel[IO] = (_: Level, _: LogOptions, _: RecordWriter => Unit) => IO.unit
-    val fromOld = LoggerKernel.fromLogger[IO](NoOpLogger[IO]) { (_, _, _) =>
-      renders += 1
-      "rendered"
-    }
     val oldCall = kernel.toLogger.info { messages += 1; "message" }
-    val newCall = fromOld.infoEvent { messages += 1; Event.message("event") }
-    (oldCall *> newCall *> oldCall *> newCall).map { _ =>
+    (oldCall *> oldCall).map { _ =>
       assertEquals(messages, 0)
-      assertEquals(renders, 0)
     }
   }
 }

@@ -16,7 +16,6 @@
 
 package org.typelevel.log4cats.internal
 
-import cats.effect.kernel.Sync
 import org.typelevel.log4cats._
 
 private[log4cats] object LoggerKernelBridge {
@@ -78,51 +77,4 @@ private[log4cats] object LoggerKernelBridge {
       )
   }
 
-  def fromLogger[F[_]](
-      logger: SelfAwareStructuredLogger[F],
-      render: (Body, Fields, Option[String]) => String
-  )(implicit F: Sync[F]): LoggerKernel[F] = new LoggerKernel[F] {
-    def log(level: Level, options: LogOptions, write: RecordWriter => Unit): F[Unit] =
-      F.flatMap(F.defer(enabled(level))) { accept =>
-        if (!accept) F.unit
-        else
-          F.flatMap(F.delay(AccumulatingRecordWriter.capture(write))) { record =>
-            dispatch(level, record, options.eventName)
-          }
-      }
-
-    private def enabled(level: Level): F[Boolean] = level match {
-      case Level.Trace => logger.isTraceEnabled
-      case Level.Debug => logger.isDebugEnabled
-      case Level.Info => logger.isInfoEnabled
-      case Level.Warn => logger.isWarnEnabled
-      case Level.Error => logger.isErrorEnabled
-    }
-
-    private def dispatch(level: Level, record: Record, name: Option[String]): F[Unit] = {
-      lazy val message: String = render(record.body, record.fields, name)
-      level match {
-        case Level.Trace =>
-          record.cause.fold(
-            logger.trace(record.mdc.values)(message)
-          )(cause => logger.trace(record.mdc.values, cause)(message))
-        case Level.Debug =>
-          record.cause.fold(
-            logger.debug(record.mdc.values)(message)
-          )(cause => logger.debug(record.mdc.values, cause)(message))
-        case Level.Info =>
-          record.cause.fold(
-            logger.info(record.mdc.values)(message)
-          )(cause => logger.info(record.mdc.values, cause)(message))
-        case Level.Warn =>
-          record.cause.fold(
-            logger.warn(record.mdc.values)(message)
-          )(cause => logger.warn(record.mdc.values, cause)(message))
-        case Level.Error =>
-          record.cause.fold(
-            logger.error(record.mdc.values)(message)
-          )(cause => logger.error(record.mdc.values, cause)(message))
-      }
-    }
-  }
 }

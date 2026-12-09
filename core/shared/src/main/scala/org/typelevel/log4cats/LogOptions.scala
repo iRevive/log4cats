@@ -20,9 +20,10 @@ import org.typelevel.vault.Vault
 
 /**
  * Metadata available before the lazy writer callback runs. Attachment values are retained by
- * reference.
+ * reference. MDC is available to acceptance checks; per-call values override ambient defaults.
  */
 final case class LogOptions(
     eventName: Option[String] = None,
-    attachments: Vault = Vault.empty
+    attachments: Vault = Vault.empty,
+    mdc: Mdc = Mdc.empty
 )

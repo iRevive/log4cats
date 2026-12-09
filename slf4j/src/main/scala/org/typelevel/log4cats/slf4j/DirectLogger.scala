@@ -44,7 +44,8 @@ private[slf4j] final class DirectLogger[F[_]](
         }
       case Slf4j.Enablement.MdcAware =>
         F.defer(context.current).flatMap { data =>
-          accepts(level, data.mdc, marker).map(enabled => if (enabled) Some(data) else None)
+          accepts(level, data.mdc ++ options.mdc, marker)
+            .map(enabled => if (enabled) Some(data) else None)
         }
     }
     accepted.flatMap {
@@ -57,7 +58,7 @@ private[slf4j] final class DirectLogger[F[_]](
             record.body,
             ambient.fields ++ record.fields,
             record.cause,
-            ambient.mdc ++ record.mdc,
+            ambient.mdc ++ options.mdc,
             marker
           ).flatten
         }

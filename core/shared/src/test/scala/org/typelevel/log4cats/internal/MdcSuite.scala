@@ -17,29 +17,9 @@
 package org.typelevel.log4cats.internal
 
 import munit.FunSuite
-import org.typelevel.log4cats.{Event, Mdc, RecordWriter}
-import org.typelevel.log4cats.encoding.ValueEncoding
-import org.typelevel.log4cats.value.Value
+import org.typelevel.log4cats.Mdc
 
 final class MdcSuite extends FunSuite {
-  test("per-call MDC merges independently, and sealed writers reject MDC writes") {
-    var escaped: RecordWriter = null
-    val record = AccumulatingRecordWriter.capture { writer =>
-      escaped = writer
-      writer.mdc("id", "first")
-      Event
-        .message("event")
-        .withMdc(Mdc("id" -> "second", "other" -> "value"))
-        .withField("id", 42)
-        .writeTo(writer)
-      writer.mdc("id", "last")
-    }
-    assertEquals(record.mdc.values, Map("id" -> "last", "other" -> "value"))
-    assertEquals(record.fields.encode(ValueEncoding.value), Value.Obj(Map("id" -> Value.Int64(42))))
-    intercept[IllegalStateException](escaped.mdc("id", "escaped"))
-    intercept[IllegalStateException](escaped.mdc(Mdc.empty))
-  }
-
   test("MDC validates string entries and is right biased without altering structured values") {
     intercept[IllegalArgumentException](Mdc("" -> "value"))
     intercept[IllegalArgumentException](Mdc((null: String) -> "value"))

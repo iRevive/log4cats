@@ -229,11 +229,16 @@ collisions.
 MDC and structured fields are independent channels, so the same name can appear in both. Named events
 reserve the structured `event.name` field.
 
-Native enablement checks see ambient MDC; MDC written by a new event's callback is available at
-emission, after the early check. In the legacy view, per-call MDC also participates in the early
-check, preserving existing structured logging behavior. Native MDC is isolated and restored after
-checks and emission. Callback and encoding failures fail the logging effect without emitting a
-partial record. Backend errors propagate through the effect.
+Per-call MDC lives in `LogOptions`, not in `Event`, `Record`, or `RecordWriter`. It is
+available before the payload callback and overrides ambient MDC at emission and, with the default
+`MdcAware` policy, during acceptance.
+Use `logger.withMdc(Mdc("request.id" -> "req-42"))` (from `syntax.kernel._`) for static defaults,
+or pass `LogOptions(mdc = ...)` directly. Later chained defaults win; per-call options win over
+all defaults. Effectful middleware can read context when the logging effect executes and then
+pass it in options. Typed fields remain lazy and are not automatically copied into MDC.
+
+Native MDC is restored after checks and emission. Callback and encoding failures fail the logging
+effect without emitting a partial record. Backend errors propagate through the effect.
 
 Configure the direct backend with `Slf4j.Config`:
 
@@ -245,15 +250,18 @@ val config = Slf4j.Config(
 val configured = Slf4j.factory[IO](source, config)
 ```
 
-`MdcAware` is the default acceptance policy: logical context is read and its MDC installed before
-the native check. `Native` checks existing native thread state first, skipping context reads for
-disabled kernel calls. It can therefore produce a different acceptance decision when provider
-filters depend on MDC. The `.legacy` view always keeps MDC-aware enablement queries and per-call
+`MdcAware` is the default acceptance policy: ambient context is read, merged with options MDC,
+and installed before the native check. `Native` checks the provider using existing native thread
+state, without installing options MDC or reading ambient context. Logical MDC cannot enable an
+event rejected by this early check. After acceptance, ambient context is read and merged with
+options MDC for emission. Native checks can still run provider filters; they are not necessarily
+plain threshold lookups. Context reads performed by middleware before calling the kernel cannot
+be skipped by the backend. The `.legacy` view keeps MDC-aware enablement queries and per-call
 checks, including when kernel calls use `Native`.
 
 `Isolate` is the default MDC policy. `Overlay` retains existing native thread entries while logical
-MDC wins collisions; call-specific MDC wins over ambient MDC at emission. Both policies restore the
-previous thread map on success or failure. Overlay uses the current execution thread's MDC; carry
+MDC wins collisions. Call-specific MDC wins over ambient MDC at emission and, in `MdcAware` mode,
+at acceptance. Both policies restore the previous thread map on success or failure. Overlay uses the current execution thread's MDC; carry
 request context explicitly with `ContextSource` rather than relying on thread-local inheritance.
 
 For native markers, import the SLF4J syntax:

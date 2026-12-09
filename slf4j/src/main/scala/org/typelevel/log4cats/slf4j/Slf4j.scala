@@ -57,8 +57,9 @@ object Slf4j {
     case object MdcAware extends Enablement
 
     /**
-     * Kernel calls check existing native thread state before reading logical context. The legacy
-     * view retains MDC-aware queries and per-call checks to preserve its existing contract.
+     * Kernel calls check existing native thread state without reading ambient context or installing
+     * options MDC. Logical MDC cannot enable a call rejected here. The legacy view retains
+     * MDC-aware queries and per-call checks to preserve its existing contract.
      */
     case object Native extends Enablement
   }

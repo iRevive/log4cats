@@ -16,7 +16,7 @@
 
 package org.typelevel.log4cats.syntax
 
-import org.typelevel.log4cats.{Logger, LoggerKernel}
+import org.typelevel.log4cats.{Level, LogOptions, Logger, LoggerKernel, Mdc, RecordWriter}
 import org.typelevel.log4cats.internal.LoggerKernelBridge
 
 /** Opt-in adapters between the kernel and existing logging APIs. */
@@ -29,6 +29,15 @@ object kernel {
      * enablement queries, use a backend's legacy factory view.
      */
     def toLogger: Logger[F] = LoggerKernelBridge.toLogger(underlying)
+
+    /** MDC defaults available before acceptance. Later defaults and per-call options win. */
+    def withMdc(mdc: Mdc): LoggerKernel[F] =
+      if (mdc.isEmpty) underlying
+      else
+        new LoggerKernel[F] {
+          def log(level: Level, options: LogOptions, write: RecordWriter => Unit): F[Unit] =
+            underlying.log(level, options.copy(mdc = mdc ++ options.mdc), write)
+        }
   }
 
 }

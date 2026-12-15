@@ -30,17 +30,19 @@ val catsV = "2.13.0"
 val catsEffectV = "3.7.1"
 val vaultV = "3.7.0"
 val slf4jV = "1.7.36"
+val slf4j2V = "2.0.20"
+val logback2V = "1.3.16" // Test provider must run on Java 8.
 val munitCatsEffectV = "2.2.1"
 val logbackClassicV = "1.2.13"
 
 Global / onChangedBuildSource := ReloadOnSourceChanges
 
-lazy val root = tlCrossRootProject.aggregate(core, testing, noop, slf4j, docs, `js-console`)
+lazy val root = tlCrossRootProject.aggregate(core, testing, noop, slf4j, slf4j2, docs, `js-console`)
 
 lazy val docs = project
   .in(file("site"))
   .enablePlugins(TypelevelSitePlugin)
-  .dependsOn(slf4j)
+  .dependsOn(slf4j, slf4j2)
 
 lazy val core = crossProject(JSPlatform, JVMPlatform, NativePlatform)
   .settings(commonSettings)
@@ -101,6 +103,19 @@ lazy val slf4j = project
       if (tlIsScala3.value) Seq.empty
       else Seq("org.scala-lang" % "scala-reflect" % scalaVersion.value % Provided)
     }
+  )
+
+lazy val slf4j2 = project
+  .settings(commonSettings)
+  .dependsOn(core.jvm)
+  .settings(
+    name := "log4cats-slf4j2",
+    tlVersionIntroduced := List("2.12", "2.13", "3").map(_ -> "2.8.1").toMap,
+    libraryDependencies ++= Seq(
+      "org.slf4j"      % "slf4j-api"       % slf4j2V,
+      "org.typelevel" %% "cats-effect"     % catsEffectV,
+      "ch.qos.logback" % "logback-classic" % logback2V % Test
+    )
   )
 
 lazy val `js-console` = project

@@ -135,6 +135,7 @@ new LoggerUsingService[IO].use("foo")
 
 See [Encoding structured values](encoding.md) for the encoding API and
 [Logger kernel](kernel.md) for the logging and factory interfaces.
+Use the [SLF4J 2 backend](slf4j2.md) to emit structured events through SLF4J 2.
 
 ## CVE-2021-44228 ("log4shell")
 

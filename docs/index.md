@@ -131,9 +131,10 @@ class LoggerUsingService[F[_]: LoggerFactory : Monad] {
 new LoggerUsingService[IO].use("foo")
 ```
 
-## Encoding structured values
+## Structured logging
 
-See [Encoding structured values](encoding.md) for the encoding API and examples.
+See [Encoding structured values](encoding.md) for the encoding API and
+[Logger kernel](kernel.md) for the logging and factory interfaces.
 
 ## CVE-2021-44228 ("log4shell")
 

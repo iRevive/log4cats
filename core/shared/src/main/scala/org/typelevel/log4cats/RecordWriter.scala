@@ -22,9 +22,8 @@ import org.typelevel.log4cats.internal.AccumulatingRecordWriter
 /**
  * A backend-owned record builder, valid only while the logging callback runs.
  *
- * The last body and cause win. Repeated field names and MDC names use their last value,
- * independently in each channel. Domain values are retained by reference until the backend encodes
- * the record.
+ * The last body and cause win. Repeated field names use their last value. Domain values are
+ * retained by reference until the backend encodes the record.
  */
 trait RecordWriter {
 
@@ -32,9 +31,6 @@ trait RecordWriter {
   def body(value: Body): Unit
   def field[A](name: String, value: A)(implicit encoder: Encoder[A]): Unit
   def fields(value: Fields): Unit
-
-  def mdc(name: String, value: String): Unit
-  def mdc(value: Mdc): Unit
 
   def cause(error: Throwable): Unit
 }

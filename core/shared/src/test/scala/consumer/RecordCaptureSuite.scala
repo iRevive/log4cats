@@ -17,7 +17,7 @@
 package consumer
 
 import munit.FunSuite
-import org.typelevel.log4cats.{Body, Field, Fields, Mdc, RecordWriter}
+import org.typelevel.log4cats.{Body, Field, Fields, RecordWriter}
 import org.typelevel.log4cats.encoding.{Encoder, ValueEncoding}
 import org.typelevel.log4cats.value.Value
 
@@ -28,7 +28,6 @@ final class RecordCaptureSuite extends FunSuite {
     assertEquals(calls, 1)
     assert(record.body eq Body.empty)
     assert(record.fields.isEmpty)
-    assert(record.mdc.isEmpty)
     assertEquals(record.cause, None)
   }
 
@@ -41,9 +40,6 @@ final class RecordCaptureSuite extends FunSuite {
       writer.field("id", 1)
       writer.fields(Fields(Field("id", 2), Field("bulk", true)))
       writer.field("id", 3)
-      writer.mdc("id", "first")
-      writer.mdc(Mdc("id" -> "second", "bulk" -> "kept"))
-      writer.mdc("id", "last")
       writer.cause(first)
       writer.cause(last)
     }
@@ -52,7 +48,6 @@ final class RecordCaptureSuite extends FunSuite {
       record.fields.encode(ValueEncoding.value),
       Value.Obj(Map("id" -> Value.Int64(3), "bulk" -> Value.Bool(true)))
     )
-    assertEquals(record.mdc.values, Map("id" -> "last", "bulk" -> "kept"))
     assertEquals(record.cause, Some(last))
   }
 
@@ -88,8 +83,6 @@ final class RecordCaptureSuite extends FunSuite {
       intercept[IllegalStateException](writer.body(Body.empty))
       intercept[IllegalStateException](writer.field("late", true))
       intercept[IllegalStateException](writer.fields(Fields.empty))
-      intercept[IllegalStateException](writer.mdc("late", "value"))
-      intercept[IllegalStateException](writer.mdc(Mdc.empty))
       intercept[IllegalStateException](writer.cause(new RuntimeException("late")))
       ()
     }
@@ -109,9 +102,8 @@ final class RecordCaptureSuite extends FunSuite {
     assertSealed(escaped)
   }
 
-  test("capture preserves field, MDC, and cause validation") {
+  test("capture preserves field and cause validation") {
     intercept[IllegalArgumentException](RecordWriter.capture(_.field("", 1)))
-    intercept[IllegalArgumentException](RecordWriter.capture(_.mdc("id", null)))
     intercept[IllegalArgumentException](RecordWriter.capture(_.cause(null)))
   }
 }

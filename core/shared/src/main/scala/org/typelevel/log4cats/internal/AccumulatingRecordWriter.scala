@@ -17,11 +17,10 @@
 package org.typelevel.log4cats.internal
 
 import org.typelevel.log4cats.encoding.Encoder
-import org.typelevel.log4cats.{Body, Field, Fields, Mdc, Record, RecordWriter}
+import org.typelevel.log4cats.{Body, Field, Fields, Record, RecordWriter}
 import scala.collection.mutable
 
 private final class AccumulatingRecordWriter extends RecordWriter {
-  private var currentMdc: Mdc = Mdc.empty
   private var open = true
   private var currentBody: Option[Body] = None
   private val pendingFields = mutable.LinkedHashMap.empty[String, Field]
@@ -49,16 +48,6 @@ private final class AccumulatingRecordWriter extends RecordWriter {
     }
   }
 
-  def mdc(name: String, value: String): Unit = {
-    checkOpen()
-    mdc(Mdc(name -> value))
-  }
-
-  def mdc(value: Mdc): Unit = {
-    checkOpen()
-    currentMdc = currentMdc ++ value
-  }
-
   def cause(error: Throwable): Unit = {
     checkOpen()
     require(error != null, "cause cannot be null")
@@ -74,7 +63,6 @@ private final class AccumulatingRecordWriter extends RecordWriter {
     new Record(
       body = currentBody.getOrElse(Body.empty),
       fields = Fields.from(pendingFields.values.toVector),
-      mdc = currentMdc,
       cause = currentCause
     )
   }
